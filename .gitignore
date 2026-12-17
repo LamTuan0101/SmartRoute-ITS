@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Editors
+.vscode/
+.idea/
+*.code-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+

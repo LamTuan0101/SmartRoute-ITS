@@ -1,4 +1,4 @@
-# 🗺️ SmartRoute-ITS
+# SmartRoute-ITS
 
 ## Khảo sát bản đồ số và thuật toán tìm đường
 
@@ -18,8 +18,8 @@
 | Tên dự án | SmartRoute-ITS |
 | Đề tài | Khảo sát bản đồ số và thuật toán tìm đường |
 | Học phần | Chuyên đề Hệ thống giao thông thông minh (ITS) |
-| Trường | [Tên trường] |
-| Giảng viên hướng dẫn | [Tên giảng viên] |
+
+| Giảng viên hướng dẫn | Vũ Đình Long |
 | Số lượng thành viên | 6 |
 | Thời gian thực hiện | 5 tuần |
 | Phương pháp quản lý | Sprint |
@@ -245,8 +245,8 @@ SmartRoute-ITS/
 
 | ID | Họ và tên | MSSV | Nhiệm vụ |
 |---|---|---|---|
-| P1 | Đang cập nhật | | Team Leader, ITS, System Integration |
-| P2 | Đang cập nhật | | Digital Map, GPS, GIS, UI |
+| P1 | Nguyễn Ngọc Lâm Tuấn | | Team Leader, ITS, System Integration |
+| P2 | Nguyễn Huy Tuấn | | Digital Map, GPS, GIS, UI |
 | P3 | Đang cập nhật | | Graph Theory, Data Modeling |
 | P4 | Đang cập nhật | | BFS, DFS, Dijkstra |
 | P5 | Đang cập nhật | | A*, Heuristic, Optimization |
@@ -337,102 +337,7 @@ Sau khi chương trình được triển khai:
 
 ---
 
-## 12. Quy định làm việc trên GitHub
-
-Dự án sử dụng Feature Branch Workflow kết hợp Pull Request.
-
-### 12.1. Quy định nhánh
-
-| Branch | Mục đích |
-|---|---|
-| main | Phiên bản ổn định |
-| develop | Tích hợp mã nguồn |
-| feature/* | Phát triển chức năng |
-| fix/* | Sửa lỗi |
-| docs/* | Cập nhật tài liệu |
-| test/* | Kiểm thử |
-| refactor/* | Tái cấu trúc mã nguồn |
-
-### 12.2. Quy trình làm việc
-
-1. Nhận Task trên Jira.
-2. Chuyển trạng thái sang In Progress.
-3. Cập nhật nhánh develop.
-4. Tạo nhánh cá nhân.
-5. Thực hiện nhiệm vụ.
-6. Kiểm thử chức năng.
-7. Commit và Push.
-8. Tạo Pull Request về develop.
-9. Đính kèm link Pull Request vào Jira.
-10. Chờ Code Review.
-11. Merge sau khi được phê duyệt.
-12. Trưởng nhóm nghiệm thu và chuyển Done.
-
-### 12.3. Tạo nhánh cá nhân
-
-```bash
-git fetch origin
-git switch develop
-git pull --ff-only origin develop
-git switch -c feature/KSBDSVTTTD-10-p4-dijkstra-bfs
-```
-
-### 12.4. Quy định Commit
-
-```text
-<JIRA-KEY> <type>: <description>
-```
-
-Ví dụ:
-
-```bash
-git commit -m "KSBDSVTTTD-10 feat: implement Dijkstra algorithm"
-```
-
-### 12.5. Quy định Pull Request
-
-- Không push trực tiếp lên main hoặc develop.
-- Mỗi thành viên làm việc trên nhánh riêng.
-- Mọi thay đổi phải thông qua Pull Request.
-- Pull Request phải có mã Jira tương ứng.
-- Phải kiểm thử trước khi yêu cầu review.
-- Không tự ý merge Pull Request của bản thân.
-- Không Force Push lên nhánh dùng chung.
-- Không commit mật khẩu, API Key hoặc Token.
-
-Chi tiết xem tại [CONTRIBUTING.md](CONTRIBUTING.md).
-
----
-
-## 13. Quản lý nhiệm vụ trên Jira
-
-### Project Information
-
-- Project Key: KSBDSVTTTD
-- Total Sprints: 5
-- Total Tasks: 30
-- Team Members: 6
-
-### Trạng thái công việc dự kiến
-
-| Trạng thái | Ý nghĩa |
-|---|---|
-| To Do | Chưa thực hiện |
-| In Progress | Đang thực hiện |
-| Blocked | Gặp trở ngại |
-| In Review | Chờ nghiệm thu |
-| Done | Đã nghiệm thu |
-
-### Liên kết quản lý dự án
-
-[Jira Backlog](https://nguyenngoclamtuan2000.atlassian.net/jira/software/projects/KSBDSVTTTD/boards/37/backlog)
-
-Các báo cáo cá nhân được nộp tại mục Attachments
-trong Task Jira tương ứng.
-
----
-
-## 14. Dữ liệu mô phỏng mẫu
+## 12. Dữ liệu mô phỏng mẫu
 
 Mạng lưới giao thông giả lập gồm 6 đỉnh và 9 cạnh có hướng.
 
@@ -478,7 +383,7 @@ làm cơ sở kiểm chứng chương trình.
 
 ---
 
-## 15. Tài liệu tham khảo
+## 13. Tài liệu tham khảo
 
 - Giáo trình Hệ thống Giao thông Thông minh – TS. Văn Hồng Tấn.
 - Lecture 00 – Tổng quan học phần ITS.
@@ -493,7 +398,7 @@ làm cơ sở kiểm chứng chương trình.
 
 ---
 
-## 16. Academic Purpose
+## 14. Academic Purpose
 
 This project is developed for educational and research
 purposes as part of the Intelligent Transportation Systems
