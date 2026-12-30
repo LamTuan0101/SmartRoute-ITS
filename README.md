@@ -258,7 +258,7 @@ SmartRoute-ITS/
 
 | Sprint | Nội dung | Phiên bản mục tiêu | Trạng thái |
 |---|---|---|---|
-| Sprint 1 | Nghiên cứu và thiết kế | v0.0.1 | To Do |
+| Sprint 1 | Nghiên cứu và thiết kế | v0.0.1 | Đang thực hiện |
 | Sprint 2 | Phát triển chức năng cốt lõi | v0.1 | To Do |
 | Sprint 3 | Tích hợp và mô phỏng | v0.5 | To Do |
 | Sprint 4 | Kiểm thử và thực nghiệm | v0.9 | To Do |
@@ -302,6 +302,19 @@ SmartRoute-ITS/
 - [ ] Hoàn thiện PowerPoint.
 - [ ] Chuẩn bị demo.
 - [ ] Nghiệm thu và bảo vệ.
+
+### Tiến độ phần P1 – Team Leader / System Integration (cập nhật 30/12/2026)
+
+- [x] Review & tích hợp PR #1 (`data/network.js`, task `KSBDSVTTTD-3`) vào `main`.
+- [x] Tài liệu nghiên cứu ITS & bản đồ số: `docs/requirements/its-research.md`.
+- [x] Thiết kế kiến trúc & interface contract: `docs/diagrams/architecture.md`.
+- [x] Kế hoạch thực nghiệm & đánh giá hiệu năng: `docs/experiments/experiment-plan.md`.
+- [x] Application Controller: `js/app.js`.
+- [x] Result Analysis & Comparison: `js/comparison.js`.
+- [x] Khung tích hợp tối thiểu `index.html` (ID/contract cho P2).
+- [x] Kiểm thử tích hợp: `tests/integration-tests.js`.
+- [ ] Chốt tọa độ `x, y` với P5 và cập nhật trạng thái Jira `KSBDSVTTTD-3` sang Done.
+- [ ] Hoàn thiện báo cáo cá nhân `.docx` phần P1.
 
 ---
 
