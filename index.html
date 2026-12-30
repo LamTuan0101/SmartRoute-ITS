@@ -1,14 +1,120 @@
 <!doctype html>
 <html lang="vi">
   <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SmartRoute-ITS</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/map.css" />
+    <link rel="stylesheet" href="css/animation.css" />
   </head>
   <body>
-    <main id="app"></main>
+    <div id="app">
+      <header class="app-header">
+        <h1>SmartRoute-ITS</h1>
+        <p>Khảo sát bản đồ số và thuật toán tìm đường — BFS, Dijkstra, A*</p>
+      </header>
+
+      <main class="app-layout">
+        <aside id="control-panel" class="panel">
+          <h2>Điều khiển</h2>
+
+          <label for="start-select">Điểm xuất phát</label>
+          <select id="start-select" aria-label="Điểm xuất phát"></select>
+
+          <label for="goal-select">Điểm đến</label>
+          <select id="goal-select" aria-label="Điểm đến"></select>
+
+          <label for="criterion-select">Tiêu chí tối ưu</label>
+          <select id="criterion-select" aria-label="Tiêu chí tối ưu">
+            <option value="distance">Khoảng cách (km)</option>
+            <option value="time">Thời gian (phút)</option>
+          </select>
+
+          <label for="algorithm-select">Thuật toán</label>
+          <select id="algorithm-select" aria-label="Thuật toán">
+            <option value="bfs">BFS</option>
+            <option value="dijkstra">Dijkstra</option>
+            <option value="astar">A*</option>
+          </select>
+
+          <label for="scenario-select">Kịch bản giao thông</label>
+          <select id="scenario-select" aria-label="Kịch bản giao thông">
+            <option value="none">Bình thường</option>
+          </select>
+
+          <div class="button-row">
+            <button id="btn-run" type="button">Bắt đầu</button>
+            <button id="btn-pause" type="button">Tạm dừng</button>
+            <button id="btn-reset" type="button">Đặt lại</button>
+          </div>
+
+          <button id="btn-compare" type="button">So sánh BFS / Dijkstra / A*</button>
+
+          <label for="speed-range">Tốc độ mô phỏng (ms/bước)</label>
+          <input
+            id="speed-range"
+            type="range"
+            min="100"
+            max="2000"
+            step="100"
+            value="600"
+          />
+        </aside>
+
+        <section class="map-panel" aria-label="Bản đồ mạng lưới giao thông">
+          <div id="map"></div>
+          <div id="status-message" class="status" role="status" aria-live="polite"></div>
+        </section>
+
+        <section class="results-panel panel">
+          <h2>Kết quả tìm đường</h2>
+          <div class="table-wrap">
+            <table id="results-table">
+              <thead>
+                <tr>
+                  <th>Thuật toán</th>
+                  <th>Đường đi</th>
+                  <th>Mã đường</th>
+                  <th>Km</th>
+                  <th>Phút</th>
+                  <th>Đỉnh duyệt</th>
+                  <th>Thời gian (ms)</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="results-body"></tbody>
+            </table>
+          </div>
+
+          <h2>So sánh thuật toán</h2>
+          <div class="table-wrap">
+            <table id="comparison-table">
+              <thead>
+                <tr>
+                  <th>Thuật toán</th>
+                  <th>Tiêu chí</th>
+                  <th>Đường đi</th>
+                  <th>Km</th>
+                  <th>Phút</th>
+                  <th>Đỉnh duyệt</th>
+                  <th>Thời gian (ms)</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="comparison-body"></tbody>
+            </table>
+          </div>
+
+          <h2>Biểu đồ</h2>
+          <div class="chart-placeholder">
+            <canvas id="chart-canvas" width="480" height="220"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+
     <script type="module" src="js/app.js"></script>
   </body>
 </html>
-
