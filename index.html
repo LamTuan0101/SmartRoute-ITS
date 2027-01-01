@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SmartRoute-ITS</title>
+    <title>SmartRoute-ITS — Khảo sát bản đồ số và thuật toán tìm đường (BFS, Dijkstra, A*)</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="css/style.css" />
     <link rel="stylesheet" href="css/map.css" />
@@ -34,9 +34,9 @@
 
           <label for="algorithm-select">Thuật toán</label>
           <select id="algorithm-select" aria-label="Thuật toán">
-            <option value="bfs">BFS</option>
-            <option value="dijkstra">Dijkstra</option>
-            <option value="astar">A*</option>
+            <option value="bfs">BFS (tối ưu số cạnh)</option>
+            <option value="dijkstra">Dijkstra (trọng số)</option>
+            <option value="astar">A* (heuristic)</option>
           </select>
 
           <label for="scenario-select">Kịch bản giao thông</label>
@@ -45,9 +45,9 @@
           </select>
 
           <div class="button-row">
-            <button id="btn-run" type="button">Bắt đầu</button>
-            <button id="btn-pause" type="button">Tạm dừng</button>
-            <button id="btn-reset" type="button">Đặt lại</button>
+            <button id="btn-run" type="button" title="Chạy thuật toán / phát từng bước">Bắt đầu</button>
+            <button id="btn-pause" type="button" title="Tạm dừng / tiếp tục phát từng bước">Tạm dừng</button>
+            <button id="btn-reset" type="button" title="Đặt lại kết quả và bản đồ">Đặt lại</button>
           </div>
 
           <button id="btn-compare" type="button">So sánh BFS / Dijkstra / A*</button>
@@ -64,7 +64,19 @@
         </aside>
 
         <section class="map-panel" aria-label="Bản đồ mạng lưới giao thông">
-          <div id="map"></div>
+          <div id="map">
+            <div class="map-placeholder-hint">Bản đồ SVG mạng lưới giao thông A–F (R01–R09)</div>
+          </div>
+          <div class="map-legend" aria-label="Chú giải bản đồ">
+            <span class="legend-item"><span class="legend-swatch legend-swatch--start"></span>Xuất phát</span>
+            <span class="legend-item"><span class="legend-swatch legend-swatch--goal"></span>Điểm đến</span>
+            <span class="legend-item"><span class="legend-swatch legend-swatch--visited"></span>Đỉnh đã duyệt</span>
+            <span class="legend-item"><span class="legend-swatch legend-swatch--path"></span>Tuyến tối ưu</span>
+            <span class="legend-item"><span class="legend-swatch legend-swatch--closed"></span>Đường đóng</span>
+          </div>
+          <div id="step-info" class="step-info" aria-live="polite">
+            Chưa chạy mô phỏng. Bấm <strong>Bắt đầu</strong> để phát từng bước.
+          </div>
           <div id="status-message" class="status" role="status" aria-live="polite"></div>
         </section>
 
@@ -77,11 +89,12 @@
                   <th>Thuật toán</th>
                   <th>Đường đi</th>
                   <th>Mã đường</th>
+                  <th>Số cạnh</th>
                   <th>Km</th>
                   <th>Phút</th>
                   <th>Đỉnh duyệt</th>
                   <th>Thời gian (ms)</th>
-                  <th>Trạng thái</th>
+                  <th>Trạng thái / Ghi chú</th>
                 </tr>
               </thead>
               <tbody id="results-body"></tbody>
@@ -107,9 +120,18 @@
             </table>
           </div>
 
-          <h2>Biểu đồ</h2>
+          <h2>Biểu đồ so sánh</h2>
+          <div class="chart-toolbar">
+            <label for="chart-metric">Chỉ số:</label>
+            <select id="chart-metric" aria-label="Chỉ số biểu đồ">
+              <option value="distanceKm">Tổng khoảng cách (km)</option>
+              <option value="timeMin">Tổng thời gian di chuyển (phút)</option>
+              <option value="visitedCount">Số đỉnh đã duyệt</option>
+              <option value="elapsedMs">Thời gian thực thi (ms)</option>
+            </select>
+          </div>
           <div class="chart-placeholder">
-            <canvas id="chart-canvas" width="480" height="220"></canvas>
+            <canvas id="chart-canvas" width="520" height="240"></canvas>
           </div>
         </section>
       </main>

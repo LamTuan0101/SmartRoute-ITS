@@ -7,6 +7,11 @@ import {
 import { bfs } from "./algorithms/bfs.js";
 import { dijkstra } from "./algorithms/dijkstra.js";
 import { astar } from "./algorithms/astar.js";
+import {
+  fallbackBfs,
+  fallbackDijkstra,
+  fallbackAstar,
+} from "./p1-fallback.js";
 
 /**
  * Trả về thời gian hiện tại (ms) cho phép đo hiệu năng.
@@ -309,6 +314,7 @@ export class Comparison {
       : ["bfs", "dijkstra", "astar"];
 
     const graphArg = resolveGraph(graphOrNetwork, criterion, edges);
+    const useFallback = options.useFallback !== false;
 
     const runners = {
       bfs: () => bfs(graphArg, start, goal),
@@ -320,6 +326,20 @@ export class Comparison {
           goal,
           (node, target) => heuristic(node, target, criterion),
           criterion,
+        ),
+    };
+
+    const fallbackRunners = {
+      bfs: () => fallbackBfs(graphArg, start, goal, { criterion, edges }),
+      dijkstra: () => fallbackDijkstra(graphArg, start, goal, criterion, { edges }),
+      astar: () =>
+        fallbackAstar(
+          graphArg,
+          start,
+          goal,
+          (node, target) => heuristic(node, target, criterion),
+          criterion,
+          { edges },
         ),
     };
 
@@ -354,8 +374,25 @@ export class Comparison {
       let error = null;
       try {
         raw = runner();
+        // Nếu module thuật toán P4/P5 còn là stub (trả [] hoặc null), dùng fallback tích hợp của P1.
+        if (
+          useFallback &&
+          typeof fallbackRunners[algorithm] === "function" &&
+          (raw == null || (Array.isArray(raw) && raw.length === 0))
+        ) {
+          raw = fallbackRunners[algorithm]();
+        }
       } catch (err) {
-        error = err;
+        if (useFallback && typeof fallbackRunners[algorithm] === "function") {
+          try {
+            raw = fallbackRunners[algorithm]();
+            error = null;
+          } catch {
+            error = err;
+          }
+        } else {
+          error = err;
+        }
       }
       const elapsedMs = Math.max(0, nowMs() - t0);
 

@@ -1,20 +1,23 @@
-# Nghiên cứu ITS và bản đồ số trong SmartRoute-ITS
+# Nghiên cứu ITS, ATIS/ATMS và bản đồ số trong SmartRoute-ITS
 
-> **Người thực hiện:** P1 — Nguyễn Ngọc Lâm Tuấn (Team Leader, ITS, System Integration)
-> **Dự án:** SmartRoute-ITS — Khảo sát bản đồ số và thuật toán tìm đường trong Hệ thống Giao thông Thông minh (ITS)
+> **Người thực hiện:** P1 — Nguyễn Ngọc Lâm Tuấn (Team Leader, ITS, System Integration)  
+> **Dự án:** SmartRoute-ITS — Khảo sát bản đồ số và thuật toán tìm đường trong Hệ thống Giao thông Thông minh (ITS)  
+> **Cập nhật:** 01/01/2027 (hoàn thiện Chương 1 & vai trò ATIS)
 
 ## Mục lục
 
-1. [Tổng quan về ITS](#1-tổng-quan-về-its)
+1. [Tổng quan về ITS, ATIS và ATMS](#1-tổng-quan-về-its-atis-và-atms)
 2. [Bản đồ số và các khái niệm nền tảng](#2-bản-đồ-số-và-các-khái-niệm-nền-tảng)
 3. [So sánh các nền tảng bản đồ](#3-so-sánh-các-nền-tảng-bản-đồ)
 4. [Ứng dụng của ITS và bản đồ số](#4-ứng-dụng-của-its-và-bản-đồ-số)
 5. [Liên hệ với SmartRoute-ITS](#5-liên-hệ-với-smartroute-its)
-6. [Tài liệu tham khảo](#6-tài-liệu-tham-khảo)
+6. [Câu hỏi nghiên cứu và tiêu chí so sánh](#6-câu-hỏi-nghiên-cứu-và-tiêu-chí-so-sánh)
+7. [Câu hỏi vấn đáp chuẩn bị báo cáo](#7-câu-hỏi-vấn-đáp-chuẩn-bị-báo-cáo)
+8. [Tài liệu tham khảo](#8-tài-liệu-tham-khảo)
 
 ---
 
-## 1. Tổng quan về ITS
+## 1. Tổng quan về ITS, ATIS và ATMS
 
 **Intelligent Transportation Systems (ITS) — Hệ thống Giao thông Thông minh** là tổng hợp các công nghệ truyền thông, điều khiển, điện tử và khoa học dữ liệu được ứng dụng vào mạng lưới giao thông nhằm:
 
@@ -23,7 +26,18 @@
 - Cải thiện trải nghiệm di chuyển của người tham gia giao thông.
 - Cung cấp thông tin thời gian thực cho cơ quan quản lý và người dùng.
 
-Trong kiến trúc ITS, **bản đồ số (Digital Map)** đóng vai trò lớp nền dữ liệu không gian: nó chuyển thế giới thực thành mạng lưới nút–cạnh có thuộc tính, cho phép định vị, tìm đường, mô phỏng giao thông và hiển thị kết quả trực quan.
+Trong kiến trúc ITS hiện đại (theo Lecture 00 và Giáo trình Hệ thống Giao thông Thông minh — TS. Văn Hồng Tấn, trang 1–6), hệ thống thường chia thành các nhánh chức năng chính:
+
+| Nhánh chức năng | Tên đầy đủ | Mục tiêu chính | Liên hệ bài toán SmartRoute-ITS |
+|---|---|---|---|
+| **ATMS** | Advanced Traffic Management System | Quan trắc, điều phối luồng giao thông, phát hiện sự cố, điều khiển đèn tín hiệu, đóng/mở làn | Mô phỏng trạng thái giao thông (tốc độ, đóng đường), cập nhật trọng số động và tự động tìm lại tuyến (Dynamic Routing) |
+| **ATIS** | Advanced Traveler Information System | Cung cấp thông tin lộ trình, thời gian dự kiến, tình trạng ùn tắc cho người tham gia giao thông để ra quyết định | Hiển thị tuyến đường đề xuất, so sánh tuyến theo khoảng cách/thời gian, cảnh báo đường đóng/ùn tắc trên bản đồ số |
+| **AVCS / CVO** | Advanced Vehicle Control & Commercial Vehicle Operations | Điều khiển phương tiện, giám sát đội xe | Tham khảo nền tảng định vị GPS, Map Matching |
+
+**Vai trò của hệ thống dẫn đường (Route Guidance) trong ATIS:**
+- Chuyển dữ liệu thời gian thực từ ATMS (tốc độ từng đoạn, sự cố, đóng đường) thành thông tin có thể hành động cho tài xế.
+- Tính toán tuyến tối ưu theo tiêu chí người dùng chọn (ngắn nhất theo khoảng cách hoặc nhanh nhất theo thời gian).
+- Trực quan hóa tuyến đường, thời gian dự kiến và phương án thay thế trên bản đồ số; khi dữ liệu giao thông thay đổi, hệ thống cần tính lại tuyến (dynamic routing).
 
 Các thành phần điển hình của một hệ thống ITS:
 
@@ -115,20 +129,54 @@ SmartRoute-ITS mô phỏng bài toán tìm đường trên mạng lưới giao t
 
 - Trọng số theo **khoảng cách**: `distanceKm` (km).
 - Trọng số theo **thời gian**: `travelMinutes = 60 × distanceKm / speedKmh` (phút).
-- Các thuật toán được mô phỏng: **BFS** (duyệt theo bề rộng), **Dijkstra** (đường ngắn nhất theo trọng số), **A\*** (tối ưu với heuristic Euclid).
+- Các thuật toán được mô phỏng: **BFS** (duyệt theo bề rộng — chỉ tối ưu số cạnh), **Dijkstra** (đường ngắn nhất theo trọng số), **A\*** (tối ưu với heuristic Euclid admissible).
 - Kết quả kỳ vọng cho `A → F`:
   - BFS theo thứ tự cạnh mẫu: `A-B-D-F` — 11 km, 15 phút.
   - Dijkstra/A* theo khoảng cách: `A-C-B-D-F` — 10 km, 14 phút.
   - Dijkstra/A* theo thời gian: `A-C-E-F` — 12 km, 13 phút.
-- Khi có kịch bản giao thông (đóng đường, ùn tắc), trọng số thay đổi và hệ thống thực hiện **dynamic routing** để tìm lại tuyến đường tối ưu.
+- Khi có kịch bản giao thông (đóng đường, ùn tắc), trọng số thay đổi và hệ thống thực hiện **dynamic routing** để tìm lại tuyến đường tối ưu; nếu đang mô phỏng từng bước mà dữ liệu thay đổi, lượt cũ bị hủy và bảng kết quả/bản đồ cập nhật đồng bộ.
 
-Vai trò của P1 trong phần nghiên cứu này là tổng hợp bối cảnh ITS, xác định yêu cầu hệ thống, thiết kế kiến trúc tích hợp các module P2–P6 và chuẩn bị kế hoạch thực nghiệm/so sánh thuật toán.
+Vai trò của P1 trong phần nghiên cứu này là tổng hợp bối cảnh ITS/ATIS/ATMS, xác định yêu cầu hệ thống, thiết kế kiến trúc tích hợp các module P2–P6 và chuẩn bị kế hoạch thực nghiệm/so sánh thuật toán.
 
 ---
 
-## 6. Tài liệu tham khảo
+## 6. Câu hỏi nghiên cứu và tiêu chí so sánh
 
-- Giáo trình Hệ thống Giao thông Thông minh – TS. Văn Hồng Tấn.
+### Câu hỏi nghiên cứu
+1. Bản đồ số biểu diễn mạng lưới giao thông như thế nào và đóng vai trò gì trong ATIS/ATMS?
+2. Trên cùng mạng lưới có hướng, BFS, Dijkstra và A* khác nhau ra sao về nguyên lý tối ưu, số đỉnh duyệt và thời gian thực thi?
+3. Khi giao thông thay đổi (ùn tắc giảm tốc độ hoặc đóng đường), trọng số và tuyến đề xuất thay đổi thế nào theo từng tiêu chí?
+
+### Tiêu chí so sánh
+- **Tính đúng đắn:** tuyến tối ưu theo khoảng cách (km) và theo thời gian (phút) đối chiếu bảng kỳ vọng `README.md` mục 12.
+- **Hiệu năng:** thời gian thực thi (`elapsedMs`) và số đỉnh đã duyệt (`visitedCount`).
+- **Chất lượng tuyến:** tổng khoảng cách (`distanceKm`), tổng thời gian (`timeMin`), số cạnh.
+- **Khả năng thích ứng:** kết quả khi chạy các kịch bản `S0–S4` (bình thường, đóng R04, ùn tắc R02, kết hợp, mất kết nối).
+
+---
+
+## 7. Câu hỏi vấn đáp chuẩn bị báo cáo
+
+**Câu 1: ATIS khác ATMS ở điểm nào?**  
+ATMS tập trung vào phía quản lý hạ tầng (quan trắc, điều tiết luồng, xử lý sự cố, tín hiệu đèn), còn ATIS cung cấp thông tin cho người tham gia giao thông để lựa chọn lộ trình và thời điểm đi lại. Trong SmartRoute-ITS, trạng thái đường (đóng/giảm tốc) đóng vai trò dữ liệu ATMS, còn tuyến đường đề xuất và thời gian dự kiến là đầu ra ATIS.
+
+**Câu 2: Vì sao BFS không đảm bảo tối ưu khoảng cách hay thời gian?**  
+BFS duyệt theo số cạnh (bề rộng), coi mọi cạnh có chi phí bằng nhau. Do đó đường BFS tìm được tối ưu về số cạnh nhưng có thể dài hơn (`A-B-D-F` dài 11 km, 15 phút so với `A-C-B-D-F` 10 km và `A-C-E-F` 13 phút).
+
+**Câu 3: Điều kiện để heuristic của A* là admissible là gì?**  
+Heuristic `h(n)` không được đánh giá cao hơn chi phí thực tối ưu từ `n` đến đích. Với dữ liệu mẫu, tọa độ `(x, y)` được chọn sao cho với mọi đường R01–R09: `euclidKm(from, to) <= distanceKm`; heuristic thời gian dùng `60 * euclidKm / MAX_SPEED_KMH` với `MAX_SPEED_KMH = 60`, đã kiểm chứng bằng test trên mọi cặp nút.
+
+**Câu 4: Khi đóng đường R04 (B→D), kết quả tìm đường thay đổi ra sao?**  
+R04 bị loại khỏi danh sách kề. Theo tiêu chí khoảng cách, tuyến `A-C-B-D-F` không còn khả dụng; Dijkstra/A* tìm tuyến thay thế (ví dụ `A-C-E-F` 12 km hoặc `A-C-D-F` 12 km tùy thứ tự cạnh) và cập nhật lại bảng kết quả, bản đồ mà không cần tải lại trang.
+
+**Câu 5: Tại sao cần dynamic routing và hủy lượt mô phỏng cũ khi dữ liệu thay đổi giữa chừng?**  
+Trong giao thông thực tế, điều kiện đường có thể thay đổi bất ngờ (sự cố, ùn tắc). Nếu đang phát từng bước theo tuyến cũ mà dữ liệu thay đổi, tiếp tục phát sẽ hiển thị thông tin sai; vì vậy hệ thống phải hủy lượt phát cũ, làm mới bản đồ và chạy lại tìm đường theo trạng thái mới.
+
+---
+
+## 8. Tài liệu tham khảo
+
+- Giáo trình Hệ thống Giao thông Thông minh – TS. Văn Hồng Tấn (trang 1–6: tổng quan ITS, ATIS, ATMS).
 - Lecture 00 – Tổng quan học phần ITS.
 - Lecture 02 – Hệ thống quan trắc giao thông.
 - Lecture 03 – Quản lý sự cố giao thông.
