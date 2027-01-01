@@ -231,11 +231,46 @@ P2 có thể thay đổi bố cục/CSS nhưng nên giữ các ID trên để `j
 ## 5. Quy ước tích hợp & xử lý stub
 
 - Mọi module chưa triển khai vẫn được import an toàn; `js/app.js` bọc trong `try/catch` và kiểm tra kiểu dữ liệu trả về.
-- Thuật toán stub trả `[]` → `runRouting` trả `{ success: false, message: "Thuật toán chưa được triển khai (stub)." }` thay vì lỗi.
-- `Comparison.compare()` với stub vẫn chạy không crash, đánh dấu `success: false`.
+- `js/p1-fallback.js` cung cấp adapter tích hợp dự phòng của P1 khi P2–P6 còn stub:
+  - `fallbackBfs`, `fallbackDijkstra`, `fallbackAstar` (trả đủ `{ path, roads, edgesCount, cost, distanceKm, timeMin, visitedOrder, steps, success }`).
+  - `FALLBACK_SCENARIOS` (S0–S4 theo `docs/experiments/experiment-plan.md`).
+  - `FallbackSimulationController` (Start / Pause / Resume / Reset / stepForward / setSpeed / getState).
+  - `renderFallbackMap` (SVG mạng lưới A–F, R01–R09 + highlight) và `drawComparisonChart` (Canvas 2D).
+- Khi module P2–P6 được triển khai thật, `js/app.js` tự động ưu tiên module thật:
+  - `Graph`: dùng khi `Graph.prototype.addNode`/`addEdge` tồn tại.
+  - Thuật toán `bfs`/`dijkstra`/`astar`: chỉ dùng fallback khi module trả `[]`/`null`.
+  - `SimulationController`: dùng khi `SimulationController.prototype.start` tồn tại.
+  - `js/map.js`: dùng khi `renderNetwork` tồn tại.
+- Thuật toán stub trả `[]` → nếu tắt fallback (`useFallback: false`), `runRouting` trả `{ success: false }` thay vì lỗi.
 - Các hàm DOM được guard bằng `typeof document !== "undefined"` để import/chạy test bằng Node.
 
-## 6. Ghi chú chốt liên module
+## 6. Tích hợp Week 3 (`KSBDSVTTTD-13`)
+
+### Luồng mô phỏng & dynamic routing
+- Một `state` chung trong `js/app.js` quản lý `startId`, `goalId`, `criterion`, `algorithm`, `scenarioId`, `isRunning`, `currentStep`, `simulationSpeedMs`, `lastResult`, `comparisonResults`.
+- Bấm **Bắt đầu** (`#btn-run` → `handleRun()`):
+  1. Gọi `runRouting()` theo trạng thái hiện tại, chuẩn hóa kết quả và cập nhật bảng `#results-body`.
+  2. Gọi `startSimulation(result.steps)` để phát từng bước qua `SimulationController` / `FallbackSimulationController`.
+  3. Mỗi bước phát sự kiện `smartroute:step`, cập nhật `#step-info` và highlight đỉnh/cạnh trên bản đồ.
+- **Tạm dừng / Tiếp tục** (`#btn-pause` → `togglePauseSimulation()`): giữ nguyên `currentStep`, không mất bước đang dừng.
+- **Tốc độ** (`#speed-range` → `setSimulationSpeed(ms)`): chỉ đổi `state.simulationSpeedMs`, không thay đổi tuyến đường/kết quả.
+- **Đặt lại** (`#btn-reset` → `resetRouting()`): dừng mô phỏng, xóa `lastResult`, `comparisonResults`, xóa highlight cũ trên bản đồ và bảng.
+- **Thay đổi dữ liệu giữa lượt chạy** (`applyTrafficScenario`, `resetTraffic`, `updateRoadState`):
+  1. Gọi `refreshAfterDataChange()`: nếu đang chạy/tạm dừng mô phỏng thì gọi `cancelActiveSimulation()` để hủy lượt cũ và đặt `currentStep = 0`.
+  2. Cập nhật lại bản đồ (`renderMapNow()`).
+  3. Nếu đã có tuyến trước đó → tự động chạy lại `runRouting()` (dynamic routing) và cập nhật bảng kết quả.
+  4. Nếu đã có bảng so sánh → tự động chạy lại `compareAlgorithms()` và vẽ lại biểu đồ.
+- Sự kiện `window` phát ra cho UI/P2: `smartroute:route`, `smartroute:comparison`, `smartroute:step`, `smartroute:simulation-complete`.
+- Chọn điểm trực tiếp trên SVG: click vào đỉnh `[data-node-id]` để chọn điểm đến; `Alt/Shift + click` (hoặc khi trùng điểm xuất phát) để chọn điểm xuất phát.
+
+### Bảng kiểm tra trạng thái module (01/01/2027)
+| Module | Trạng thái trên `main` | Ghi chú tích hợp P1 |
+|---|---|---|
+| `data/network.js` | Hoàn chỉnh (PR #1) | 6 đỉnh A–F, 9 đường R01–R09 |
+| `js/app.js`, `js/comparison.js`, `js/p1-fallback.js`, `index.html`, `css/style.css` | Hoàn chỉnh (PR #2, #3, #4) | Bộ điều khiển, so sánh, UI, mô phỏng, dynamic routing, fallback adapter |
+| `js/graph.js`, `js/map.js`, `js/traffic.js`, `js/simulation.js`, `js/algorithms/*.js`, `data/scenarios.js` | Còn stub | P2–P6 triển khai thật theo contract sẽ tự động được `app.js` ưu tiên dùng |
+
+## 7. Ghi chú chốt liên module
 
 - Tọa độ `x, y` trong `data/network.js` hiện là đề xuất (đã đạt ràng buộc `euclidKm <= distanceKm`); P5 cần xác nhận chính thức trước khi P2 dùng làm layout SVG.
 - Nếu P6 thêm kịch bản có tốc độ > `MAX_SPEED_KMH` (60 km/h), cần cập nhật lại heuristic thời gian để đảm bảo admissible.

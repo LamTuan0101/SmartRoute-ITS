@@ -23,6 +23,9 @@ import {
   fallbackBfs,
   fallbackDijkstra,
   fallbackAstar,
+  FallbackSimulationController,
+  renderFallbackMap,
+  drawComparisonChart,
 } from "./p1-fallback.js";
 
 /**
@@ -53,6 +56,7 @@ export const state = {
   weightMultiplier: 1,
   isRunning: false,
   currentStep: 0,
+  simulationSpeedMs: 600,
   lastResult: null,
   comparisonResults: [],
 };
@@ -61,7 +65,22 @@ let trafficSim = null;
 let simulationController = null;
 let mapModule = null;
 let controlsWired = false;
+let mapClickWired = false;
+let suppressDynamicRefresh = false;
+let lastChartData = null;
+let lastChartMetric = "distanceKm";
 const comparison = new Comparison();
+
+/**
+ * Trạng thái highlight hiện tại trên bản đồ (dùng cho cả P2 thật và fallback map).
+ */
+const simMapState = {
+  visited: [],
+  path: [],
+  pathRoads: [],
+  activeNode: null,
+  activeRoadId: null,
+};
 
 function nowMs() {
   if (typeof performance !== "undefined" && typeof performance.now === "function") {
@@ -99,26 +118,206 @@ function ensureTrafficSimulation() {
   return trafficSim;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Simulation callbacks & controller (P6 ưu tiên, fallback P1 khi còn stub)   */
+/* -------------------------------------------------------------------------- */
+
+function computeRoadsForPath(path = [], edges = state.edges) {
+  const roadIds = [];
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const from = path[i];
+    const to = path[i + 1];
+    const road =
+      (edges || []).find((r) => r && r.from === from && r.to === to && !r.closed) ||
+      (edges || []).find((r) => r && r.from === from && r.to === to);
+    if (road) roadIds.push(road.id);
+  }
+  return roadIds;
+}
+
+function updateStepInfo(message) {
+  if (typeof document === "undefined") return;
+  const el = document.querySelector("#step-info");
+  if (el) {
+    el.textContent = message;
+  }
+}
+
+function handleSimulationStep(step, index) {
+  const stepIndex =
+    typeof index === "number"
+      ? index
+      : typeof step === "number"
+        ? step
+        : typeof step?.index === "number"
+          ? step.index
+          : state.currentStep;
+  state.currentStep = stepIndex + 1;
+
+  const simState =
+    simulationController && typeof simulationController.getState === "function"
+      ? simulationController.getState()
+      : null;
+  const totalSteps =
+    simState?.totalSteps ||
+    (state.lastResult && (state.lastResult.steps?.length || state.lastResult.visitedOrder?.length)) ||
+    0;
+
+  const stepNode = typeof step === "string" ? step : step?.node || null;
+  const stepVisited = Array.isArray(step?.visited) ? step.visited.slice() : null;
+  if (stepVisited && stepVisited.length > 0) {
+    simMapState.visited = stepVisited;
+  } else if (stepNode && !simMapState.visited.includes(stepNode)) {
+    simMapState.visited = [...simMapState.visited, stepNode];
+  }
+
+  if (Array.isArray(step?.path) && step.path.length > 0) {
+    simMapState.path = step.path.slice();
+    simMapState.pathRoads = computeRoadsForPath(simMapState.path, state.edges);
+  } else {
+    simMapState.path = [];
+    simMapState.pathRoads = [];
+  }
+
+  simMapState.activeNode = stepNode;
+  simMapState.activeRoadId = step?.roadId || null;
+
+  const stepText =
+    typeof step === "string"
+      ? `Xét đỉnh ${step}`
+      : step?.message || (stepNode ? `Xét đỉnh ${stepNode}` : "Đang mô phỏng...");
+  updateStepInfo(`Bước ${state.currentStep}/${totalSteps || state.currentStep}: ${stepText}`);
+
+  renderMapNow();
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("smartroute:step", {
+          detail: {
+            step: step && typeof step === "object" ? { ...step } : step,
+            currentStep: state.currentStep,
+            totalSteps,
+          },
+        }),
+      );
+    } catch {
+      /* bỏ qua */
+    }
+  }
+}
+
+function handleSimulationComplete() {
+  state.isRunning = false;
+  const simState =
+    simulationController && typeof simulationController.getState === "function"
+      ? simulationController.getState()
+      : null;
+  const totalSteps =
+    simState?.totalSteps ||
+    (state.lastResult && (state.lastResult.steps?.length || state.lastResult.visitedOrder?.length)) ||
+    state.currentStep;
+
+  updatePauseButton();
+
+  if (state.lastResult && state.lastResult.success) {
+    simMapState.visited = (state.lastResult.visitedOrder || []).slice();
+    simMapState.path = (state.lastResult.path || []).slice();
+    simMapState.pathRoads = (state.lastResult.roads || computeRoadsForPath(simMapState.path, state.edges)).slice();
+    simMapState.activeNode = null;
+    simMapState.activeRoadId = null;
+    renderMapNow();
+  }
+
+  updateStepInfo(`Hoàn tất mô phỏng (${state.currentStep}/${totalSteps} bước).`);
+
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("smartroute:simulation-complete", {
+          detail: { currentStep: state.currentStep, totalSteps },
+        }),
+      );
+    } catch {
+      /* bỏ qua */
+    }
+  }
+}
+
 /**
- * Lấy hoặc khởi tạo SimulationController (P6). An toàn khi module còn stub.
+ * Lấy hoặc khởi tạo SimulationController (ưu tiên P6 nếu đã có start(),
+ * nếu còn stub thì dùng FallbackSimulationController của P1).
  */
 function ensureSimulationController() {
   if (simulationController) return simulationController;
+  const proto = SimulationController && SimulationController.prototype;
+  const hasRealController = proto && typeof proto.start === "function";
+
+  const callbacks = {
+    onStep: handleSimulationStep,
+    onComplete: handleSimulationComplete,
+    speedMs: state.simulationSpeedMs,
+  };
+
   try {
-    simulationController = new SimulationController({
-      onStep: (step) => {
-        state.currentStep = typeof step === "number" ? step : state.currentStep + 1;
-      },
-      onComplete: () => {
-        state.isRunning = false;
-        updatePauseButton();
-      },
-    });
+    if (hasRealController) {
+      simulationController = new SimulationController(callbacks);
+    } else {
+      simulationController = new FallbackSimulationController(callbacks);
+    }
+    if (
+      simulationController &&
+      typeof simulationController.setSpeed === "function" &&
+      Number.isFinite(state.simulationSpeedMs)
+    ) {
+      simulationController.setSpeed(state.simulationSpeedMs);
+    }
   } catch (err) {
     console.warn("Không khởi tạo được SimulationController:", err);
-    simulationController = null;
+    simulationController = new FallbackSimulationController(callbacks);
   }
   return simulationController;
+}
+
+/**
+ * Hủy lượt mô phỏng đang chạy/tạm dừng và xóa dấu cũ trên bản đồ.
+ */
+export function cancelActiveSimulation(reason = "Chưa chạy mô phỏng. Bấm Bắt đầu để phát từng bước.") {
+  if (simulationController && typeof simulationController.reset === "function") {
+    try {
+      simulationController.reset();
+    } catch (err) {
+      console.warn("SimulationController.reset lỗi:", err);
+    }
+  }
+  state.isRunning = false;
+  state.currentStep = 0;
+  simMapState.visited = [];
+  simMapState.path = [];
+  simMapState.pathRoads = [];
+  simMapState.activeNode = null;
+  simMapState.activeRoadId = null;
+  updatePauseButton();
+  updateStepInfo(reason);
+  renderMapNow();
+  return getSimulationState();
+}
+
+/**
+ * Trả về trạng thái mô phỏng hiện tại.
+ */
+export function getSimulationState() {
+  const simState =
+    simulationController && typeof simulationController.getState === "function"
+      ? simulationController.getState()
+      : null;
+  return {
+    running: state.isRunning,
+    paused: Boolean(simState?.paused),
+    currentStep: state.currentStep,
+    totalSteps: simState?.totalSteps || (state.lastResult?.steps?.length ?? 0),
+    speedMs: state.simulationSpeedMs,
+  };
 }
 
 /**
@@ -195,6 +394,69 @@ function applyScenarioChangesFallback(scenario) {
 }
 
 /**
+ * Hủy lượt mô phỏng cũ (nếu có) và đồng bộ lại bản đồ, bảng kết quả, bảng so sánh
+ * sau khi dữ liệu giao thông thay đổi (dynamic routing — W3-03).
+ */
+function refreshAfterDataChange(changeLabel = "Dữ liệu giao thông đã thay đổi") {
+  const simState =
+    simulationController && typeof simulationController.getState === "function"
+      ? simulationController.getState()
+      : null;
+  const hadActiveSimulation =
+    state.isRunning ||
+    Boolean(simState && (simState.running || simState.paused)) ||
+    state.currentStep > 0;
+
+  if (hadActiveSimulation) {
+    cancelActiveSimulation("Đã hủy lượt mô phỏng cũ do dữ liệu thay đổi.");
+  } else {
+    simMapState.visited = [];
+    simMapState.path = [];
+    simMapState.pathRoads = [];
+    simMapState.activeNode = null;
+    simMapState.activeRoadId = null;
+  }
+
+  updateMapNetwork();
+
+  const hadRoute = Boolean(state.lastResult);
+  if (hadRoute && state.startId && state.goalId) {
+    suppressDynamicRefresh = true;
+    let refreshed = null;
+    try {
+      refreshed = runRouting({
+        start: state.startId,
+        goal: state.goalId,
+        criterion: state.criterion,
+        algorithm: state.algorithm,
+      });
+    } finally {
+      suppressDynamicRefresh = false;
+    }
+    if (refreshed && refreshed.success) {
+      const prefix = hadActiveSimulation ? "Đã hủy lượt cũ. " : "";
+      updateStatus(
+        `${prefix}${changeLabel}: tuyến cập nhật ${refreshed.path.join(" → ")} (${refreshed.distanceKm.toFixed(2)} km, ${refreshed.timeMin.toFixed(2)} phút).`,
+        "ok",
+      );
+    }
+  }
+
+  if (state.comparisonResults.length > 0 && state.startId && state.goalId) {
+    suppressDynamicRefresh = true;
+    try {
+      compareAlgorithms({
+        start: state.startId,
+        goal: state.goalId,
+        criterion: state.criterion,
+      });
+    } finally {
+      suppressDynamicRefresh = false;
+    }
+  }
+}
+
+/**
  * Áp dụng kịch bản giao thông theo id (hoặc reset nếu id rỗng / "none").
  */
 export function applyTrafficScenario(scenarioId = state.scenarioId) {
@@ -240,8 +502,17 @@ export function applyTrafficScenario(scenarioId = state.scenarioId) {
   }
 
   state.scenarioId = scenario.id;
-  updateMapNetwork();
-  return { success: true, scenarioId: scenario.id, edges: state.edges };
+  if (!suppressDynamicRefresh) {
+    refreshAfterDataChange(`Đã áp dụng kịch bản ${scenario.id}`);
+  } else {
+    updateMapNetwork();
+  }
+  return {
+    success: true,
+    scenarioId: scenario.id,
+    edges: state.edges,
+    message: `Đã áp dụng kịch bản: ${scenario.name || scenario.id}.`,
+  };
 }
 
 /**
@@ -259,8 +530,12 @@ export function resetTraffic() {
       console.warn("TrafficSimulation.reset lỗi:", err);
     }
   }
-  updateMapNetwork();
-  return { success: true, scenarioId: null };
+  if (!suppressDynamicRefresh) {
+    refreshAfterDataChange("Đã đặt lại giao thông về bình thường");
+  } else {
+    updateMapNetwork();
+  }
+  return { success: true, scenarioId: null, message: "Đã đặt lại giao thông về bình thường." };
 }
 
 /**
@@ -292,7 +567,11 @@ export function updateRoadState(roadId, changes = {}) {
     }
   }
 
-  updateMapNetwork();
+  if (!suppressDynamicRefresh) {
+    refreshAfterDataChange(`Đã cập nhật đường ${roadId}`);
+  } else {
+    updateMapNetwork();
+  }
   return { ...road };
 }
 
@@ -311,7 +590,12 @@ export function runRouting(options = {}) {
   state.algorithm = algorithm;
 
   if (options.scenarioId !== undefined) {
-    applyTrafficScenario(options.scenarioId);
+    suppressDynamicRefresh = true;
+    try {
+      applyTrafficScenario(options.scenarioId);
+    } finally {
+      suppressDynamicRefresh = false;
+    }
   }
 
   const validIds = new Set(state.nodes.map((n) => n.id));
@@ -463,6 +747,7 @@ export function compareAlgorithms(options = {}) {
     criterion,
     algorithms,
     edges: state.edges,
+    useFallback: options.useFallback,
   });
 
   state.comparisonResults = results;
@@ -471,7 +756,7 @@ export function compareAlgorithms(options = {}) {
 }
 
 /**
- * Đặt lại kết quả, trạng thái mô phỏng và bản đồ.
+ * Đặt lại kết quả, trạng thái mô phỏng và xóa dấu cũ trên bản đồ.
  */
 export function resetRouting() {
   state.lastResult = null;
@@ -479,15 +764,21 @@ export function resetRouting() {
   state.isRunning = false;
   state.currentStep = 0;
   comparison.clear();
+  lastChartData = null;
 
-  const sim = ensureSimulationController();
-  if (sim && typeof sim.reset === "function") {
+  if (simulationController && typeof simulationController.reset === "function") {
     try {
-      sim.reset();
+      simulationController.reset();
     } catch (err) {
       console.warn("SimulationController.reset lỗi:", err);
     }
   }
+
+  simMapState.visited = [];
+  simMapState.path = [];
+  simMapState.pathRoads = [];
+  simMapState.activeNode = null;
+  simMapState.activeRoadId = null;
 
   if (mapModule && typeof mapModule.resetMap === "function") {
     try {
@@ -499,50 +790,102 @@ export function resetRouting() {
 
   updateResultUI(null);
   updateComparisonUI([]);
+  renderMapNow();
   updatePauseButton();
+  updateStepInfo("Chưa chạy mô phỏng. Bấm Bắt đầu để phát từng bước.");
   updateStatus("Đã đặt lại. Sẵn sàng chạy lại.");
   return getState();
 }
 
 /**
- * Điều khiển mô phỏng Start/Pause/Reset (dùng với SimulationController của P6 nếu có).
+ * Bắt đầu/tiếp tục phát từng bước mô phỏng (Start/Pause/Resume/Reset/Speed).
  */
 export function startSimulation(steps) {
-  const sim = ensureSimulationController();
-  if (!sim || typeof sim.start !== "function") {
-    updateStatus("SimulationController (P6) chưa được triển khai — chỉ hiển thị kết quả.");
+  let source = steps;
+  if (!source) {
+    if (!state.lastResult || !state.lastResult.success) {
+      const rerun = runRouting();
+      if (!rerun || !rerun.success) {
+        updateStatus("Chưa có kết quả tìm đường để mô phỏng.", "warning");
+        return false;
+      }
+    }
+    const result = state.lastResult;
+    source =
+      result && result.steps && result.steps.length
+        ? result.steps
+        : (result && result.visitedOrder) || [];
+  }
+
+  if (!Array.isArray(source) || source.length === 0) {
+    updateStatus("Không có bước mô phỏng để phát.", "warning");
     return false;
   }
+
+  const sim = ensureSimulationController();
+  if (!sim || typeof sim.start !== "function") {
+    updateStatus("SimulationController chưa được triển khai — chỉ hiển thị kết quả.");
+    return false;
+  }
+
   try {
-    const source =
-      steps ||
-      (state.lastResult && state.lastResult.steps && state.lastResult.steps.length
-        ? state.lastResult.steps
-        : state.lastResult && state.lastResult.visitedOrder) ||
-      [];
-    sim.start(source);
-    state.isRunning = true;
+    if (typeof sim.reset === "function") sim.reset();
+    if (typeof sim.setSpeed === "function") sim.setSpeed(state.simulationSpeedMs);
+
+    simMapState.visited = [];
+    simMapState.path = [];
+    simMapState.pathRoads = [];
+    simMapState.activeNode = state.startId;
+    simMapState.activeRoadId = null;
+    state.isRunning = false;
+    state.currentStep = 0;
+
+    const started = sim.start(source);
+    const simState = typeof sim.getState === "function" ? sim.getState() : null;
+    state.isRunning = simState ? Boolean(simState.running) : Boolean(started);
     updatePauseButton();
-    return true;
+    return started !== false;
   } catch (err) {
     console.warn("startSimulation lỗi:", err);
     return false;
   }
 }
 
+/**
+ * Nút "Bắt đầu": chạy thuật toán tìm đường và tự động phát mô phỏng từng bước nếu thành công.
+ */
+export function handleRun() {
+  const result = runRouting();
+  if (result && result.success) {
+    startSimulation(result.steps);
+  } else {
+    cancelActiveSimulation("Chưa có tuyến hợp lệ để mô phỏng.");
+  }
+  return result;
+}
+
 export function togglePauseSimulation() {
   const sim = ensureSimulationController();
   if (!sim) return false;
   try {
-    if (state.isRunning && typeof sim.pause === "function") {
+    const simState = typeof sim.getState === "function" ? sim.getState() : null;
+    const isPaused = Boolean(simState ? simState.paused : false);
+    const isRunningNow = Boolean(state.isRunning || simState?.running);
+
+    if (isRunningNow && typeof sim.pause === "function") {
       sim.pause();
       state.isRunning = false;
-    } else if (!state.isRunning && typeof sim.resume === "function") {
-      sim.resume();
-      state.isRunning = true;
-    } else if (typeof sim.pause === "function") {
-      sim.pause();
-      state.isRunning = false;
+      updateStepInfo(
+        `Đã tạm dừng ở bước ${state.currentStep}/${simState?.totalSteps || state.currentStep}.`,
+      );
+    } else if ((isPaused || !isRunningNow) && typeof sim.resume === "function") {
+      if (isPaused) {
+        sim.resume();
+        state.isRunning = true;
+        updateStepInfo(`Tiếp tục mô phỏng từ bước ${state.currentStep}...`);
+      } else {
+        updateStatus("Chưa có mô phỏng đang chạy. Bấm Bắt đầu để phát từng bước.", "warning");
+      }
     }
   } catch (err) {
     console.warn("togglePauseSimulation lỗi:", err);
@@ -551,16 +894,42 @@ export function togglePauseSimulation() {
   return state.isRunning;
 }
 
+/**
+ * Phát thủ công 1 bước (tiện cho kiểm thử và thao tác từng bước).
+ */
+export function stepForwardSimulation() {
+  const sim = ensureSimulationController();
+  if (!sim || typeof sim.stepForward !== "function") return null;
+  if (!sim.steps || sim.steps.length === 0) {
+    if (!state.lastResult || !state.lastResult.success) return null;
+    const source =
+      state.lastResult.steps && state.lastResult.steps.length
+        ? state.lastResult.steps
+        : state.lastResult.visitedOrder || [];
+    if (!source.length) return null;
+    sim.start(source);
+    sim.pause();
+  }
+  state.isRunning = false;
+  const step = sim.stepForward();
+  updatePauseButton();
+  return step;
+}
+
 export function setSimulationSpeed(speedMs) {
+  const numeric = Number(speedMs);
+  if (Number.isFinite(numeric) && numeric >= 50) {
+    state.simulationSpeedMs = numeric;
+  }
   const sim = ensureSimulationController();
   if (sim && typeof sim.setSpeed === "function") {
     try {
-      sim.setSpeed(speedMs);
+      sim.setSpeed(state.simulationSpeedMs);
     } catch (err) {
       console.warn("setSimulationSpeed lỗi:", err);
     }
   }
-  return speedMs;
+  return state.simulationSpeedMs;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -572,7 +941,8 @@ function updateStatus(message, level = "ok") {
   const el = document.querySelector("#status-message");
   if (el) {
     el.textContent = message;
-    const normalizedLevel = level === true ? "error" : level === false || !level ? "ok" : String(level);
+    const normalizedLevel =
+      level === true ? "error" : level === false || !level ? "ok" : String(level);
     el.dataset.state = normalizedLevel;
   }
 }
@@ -581,35 +951,76 @@ function updatePauseButton() {
   if (typeof document === "undefined") return;
   const btn = document.querySelector("#btn-pause");
   if (btn) {
-    btn.textContent = state.isRunning ? "Tiếp tục" : "Tạm dừng";
+    const simState =
+      simulationController && typeof simulationController.getState === "function"
+        ? simulationController.getState()
+        : null;
+    const paused = Boolean(simState?.paused) && !state.isRunning;
+    btn.textContent = paused ? "Tiếp tục" : "Tạm dừng";
   }
+}
+
+function hasRealMapRenderer() {
+  return Boolean(mapModule && typeof mapModule.renderNetwork === "function");
+}
+
+function renderMapNow() {
+  if (typeof document === "undefined") return;
+
+  if (hasRealMapRenderer()) {
+    try {
+      mapModule.renderNetwork({
+        nodes: state.nodes,
+        roads: state.edges,
+        edges: state.edges,
+      });
+      if (typeof mapModule.highlightVisited === "function") {
+        mapModule.highlightVisited(simMapState.visited.slice());
+      }
+      if (typeof mapModule.highlightPath === "function") {
+        mapModule.highlightPath(simMapState.path.slice(), simMapState.pathRoads.slice());
+      }
+    } catch (err) {
+      console.warn("renderNetwork/highlight lỗi:", err);
+    }
+    return;
+  }
+
+  const mapEl = document.querySelector("#map");
+  if (!mapEl) return;
+  renderFallbackMap(
+    mapEl,
+    { nodes: state.nodes, roads: state.edges },
+    {
+      state: { startId: state.startId, goalId: state.goalId },
+      visited: simMapState.visited,
+      path: simMapState.path,
+      pathRoads: simMapState.pathRoads,
+      activeNode: simMapState.activeNode,
+      activeRoadId: simMapState.activeRoadId,
+    },
+  );
 }
 
 function updateMapNetwork() {
-  if (!mapModule || typeof mapModule.renderNetwork !== "function") return;
-  try {
-    mapModule.renderNetwork({
-      nodes: state.nodes,
-      roads: state.edges,
-      edges: state.edges,
-    });
-  } catch (err) {
-    console.warn("renderNetwork lỗi:", err);
-  }
+  renderMapNow();
 }
 
 function highlightOnMap(result) {
-  if (!mapModule || !result) return;
-  try {
-    if (typeof mapModule.highlightVisited === "function") {
-      mapModule.highlightVisited(result.visitedOrder || []);
-    }
-    if (typeof mapModule.highlightPath === "function") {
-      mapModule.highlightPath(result.path || [], result.roads || []);
-    }
-  } catch (err) {
-    console.warn("highlight lỗi:", err);
+  if (!result || !result.success) {
+    simMapState.visited = [];
+    simMapState.path = [];
+    simMapState.pathRoads = [];
+    simMapState.activeNode = null;
+    simMapState.activeRoadId = null;
+  } else {
+    simMapState.visited = (result.visitedOrder || []).slice();
+    simMapState.path = (result.path || []).slice();
+    simMapState.pathRoads = (result.roads || computeRoadsForPath(result.path, state.edges)).slice();
+    simMapState.activeNode = null;
+    simMapState.activeRoadId = null;
   }
+  renderMapNow();
 }
 
 function updateResultUI(result) {
@@ -617,9 +1028,7 @@ function updateResultUI(result) {
   const tbody = document.querySelector("#results-body");
   if (tbody) {
     tbody.innerHTML = "";
-    if (!result) {
-      // để trống khi chưa chạy
-    } else {
+    if (result) {
       const tr = document.createElement("tr");
       const statusText = result.success
         ? result.message || "Thành công"
@@ -652,8 +1061,7 @@ function updateResultUI(result) {
 
   if (result) {
     if (result.success) {
-      const bfsSuffix =
-        result.algorithm === "bfs" ? " [BFS chỉ tối ưu số cạnh]" : "";
+      const bfsSuffix = result.algorithm === "bfs" ? " [BFS chỉ tối ưu số cạnh]" : "";
       updateStatus(
         `Thuật toán ${result.algorithm}${bfsSuffix}: ${result.path.join(" → ")} (${result.distanceKm.toFixed(2)} km, ${result.timeMin.toFixed(2)} phút, ${Math.max(0, result.path.length - 1)} cạnh).`,
         "ok",
@@ -679,6 +1087,7 @@ function updateResultUI(result) {
 }
 
 function updateComparisonUI(results) {
+  lastChartData = comparison.toChartData(results || []);
   if (typeof document === "undefined") return;
   const tbody = document.querySelector("#comparison-body");
   if (tbody) {
@@ -704,13 +1113,20 @@ function updateComparisonUI(results) {
     });
   }
 
+  const canvas = document.querySelector("#chart-canvas");
+  if (canvas) {
+    const metricEl = document.querySelector("#chart-metric");
+    const metric = metricEl && metricEl.value ? metricEl.value : lastChartMetric;
+    drawComparisonChart(canvas, lastChartData, metric);
+  }
+
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     try {
       window.dispatchEvent(
         new CustomEvent("smartroute:comparison", {
           detail: {
             results: (results || []).map((r) => ({ ...r })),
-            chartData: comparison.toChartData(results),
+            chartData: lastChartData,
           },
         }),
       );
@@ -763,6 +1179,44 @@ function populateSelects() {
   }
 }
 
+function wireMapClicks() {
+  if (typeof document === "undefined" || mapClickWired) return;
+  const mapEl = document.querySelector("#map");
+  if (!mapEl) return;
+
+  mapEl.addEventListener("click", (event) => {
+    const target = event.target;
+    const nodeEl =
+      target && typeof target.closest === "function"
+        ? target.closest("[data-node-id]")
+        : target && target.dataset && target.dataset.nodeId
+          ? target
+          : null;
+    if (!nodeEl) return;
+    const nodeId = nodeEl.dataset?.nodeId || nodeEl.getAttribute?.("data-node-id");
+    if (!nodeId) return;
+
+    if (event.altKey || event.shiftKey || !state.startId || state.startId === nodeId) {
+      state.startId = nodeId;
+      const startSelect = document.querySelector("#start-select");
+      if (startSelect) startSelect.value = nodeId;
+    } else {
+      state.goalId = nodeId;
+      const goalSelect = document.querySelector("#goal-select");
+      if (goalSelect) goalSelect.value = nodeId;
+    }
+
+    if (state.startId && state.goalId && state.startId !== state.goalId) {
+      updateStatus(`Đã chọn: ${state.startId} → ${state.goalId}.`);
+    } else if (state.startId === state.goalId) {
+      updateStatus("Điểm xuất phát đang trùng với điểm đến.", "warning");
+    }
+    renderMapNow();
+  });
+
+  mapClickWired = true;
+}
+
 function wireControls() {
   if (typeof document === "undefined" || controlsWired) return;
   const startSelect = document.querySelector("#start-select");
@@ -775,6 +1229,7 @@ function wireControls() {
   const btnReset = document.querySelector("#btn-reset");
   const btnCompare = document.querySelector("#btn-compare");
   const speedRange = document.querySelector("#speed-range");
+  const chartMetric = document.querySelector("#chart-metric");
 
   if (
     !startSelect &&
@@ -786,7 +1241,8 @@ function wireControls() {
     !btnPause &&
     !btnReset &&
     !btnCompare &&
-    !speedRange
+    !speedRange &&
+    !chartMetric
   ) {
     return;
   }
@@ -839,15 +1295,10 @@ function wireControls() {
   });
   scenarioSelect?.addEventListener("change", (e) => {
     applyTrafficScenario(e.target.value);
-    updateStatus(
-      state.scenarioId
-        ? `Đã áp dụng kịch bản: ${state.scenarioId}.`
-        : "Đã đặt lại giao thông về bình thường.",
-    );
   });
 
   btnRun?.addEventListener("click", () => {
-    runRouting();
+    handleRun();
   });
   btnPause?.addEventListener("click", () => {
     togglePauseSimulation();
@@ -862,17 +1313,33 @@ function wireControls() {
   });
   btnCompare?.addEventListener("click", () => {
     compareAlgorithms();
+    updateStatus(
+      `Đã so sánh BFS / Dijkstra / A* cho ${state.startId} → ${state.goalId} (${state.criterion === "time" ? "thời gian" : "khoảng cách"}).`,
+    );
   });
   speedRange?.addEventListener("input", (e) => {
     setSimulationSpeed(Number(e.target.value));
   });
+  if (speedRange) {
+    speedRange.value = String(state.simulationSpeedMs);
+  }
 
+  chartMetric?.addEventListener("change", (e) => {
+    lastChartMetric = e.target.value || "distanceKm";
+    const canvas = document.querySelector("#chart-canvas");
+    if (canvas && lastChartData) {
+      drawComparisonChart(canvas, lastChartData, lastChartMetric);
+    }
+  });
+
+  wireMapClicks();
   controlsWired = true;
 }
 
 /**
  * Khởi tạo bản đồ qua js/map.js (P2) một cách an toàn.
- * Nếu js/map.js còn stub (ghi đè #app), sẽ khôi phục lại khung giao diện P1.
+ * Nếu js/map.js còn stub (ghi đè #app), sẽ khôi phục lại khung giao diện P1
+ * và vẽ bản đồ SVG dự phòng trên #map.
  */
 async function initMapAdapter() {
   if (typeof document === "undefined") return null;
@@ -892,6 +1359,7 @@ async function initMapAdapter() {
   if (app && snapshot !== null && !document.querySelector("#control-panel")) {
     app.innerHTML = snapshot;
     controlsWired = false;
+    mapClickWired = false;
     populateSelects();
     wireControls();
     updatePauseButton();
@@ -913,6 +1381,7 @@ export function initApp() {
 
 async function initAppInBrowser() {
   controlsWired = false;
+  mapClickWired = false;
   populateSelects();
   wireControls();
   updatePauseButton();
@@ -920,6 +1389,7 @@ async function initAppInBrowser() {
 
   await initMapAdapter();
   updateMapNetwork();
+  updateComparisonUI(state.comparisonResults);
   return { state: getState(), mapModule };
 }
 
