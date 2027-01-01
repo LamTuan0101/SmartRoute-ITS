@@ -25,6 +25,7 @@ import {
 import {
   state,
   getState,
+  getAvailableScenarios,
   buildGraphForCurrentState,
   runRouting,
   compareAlgorithms,
@@ -256,9 +257,9 @@ test("normalizeRouteResult: object đầy đủ được giữ nguyên/chuẩn h
   assertEqual(r.visitedCount, 5);
 });
 
-test("Comparison: khởi tạo và compare với stub không lỗi", () => {
+test("Comparison: khởi tạo và compare với stub không lỗi (useFallback=false)", () => {
   const cmp = new Comparison();
-  const list = cmp.compare(null, "A", "F", { criterion: "distance" });
+  const list = cmp.compare(null, "A", "F", { criterion: "distance", useFallback: false });
   assertEqual(Array.isArray(list), true, "results is array");
   assertEqual(list.length, 3, "3 algorithms");
   assertEqual(list.map((r) => r.algorithm).join(","), "bfs,dijkstra,astar");
@@ -280,6 +281,37 @@ test("Comparison: khởi tạo và compare với stub không lỗi", () => {
   cmp.clear();
   assertEqual(cmp.results.length, 0);
   assertEqual(cmp.lastRun, null);
+});
+
+test("Comparison: fallback tích hợp trả kết quả đúng README (A→F distance)", () => {
+  const cmp = new Comparison();
+  const list = cmp.compare(null, "A", "F", { criterion: "distance" });
+  assertEqual(list.length, 3, "3 algorithms");
+  const [bfsRes, dijRes, astarRes] = list;
+
+  assertEqual(bfsRes.success, true, "BFS success");
+  assertEqual(bfsRes.path.join("-"), "A-B-D-F", "BFS path");
+  assertAlmostEqual(bfsRes.distanceKm, 11, 1e-9, "BFS km");
+  assertAlmostEqual(bfsRes.timeMin, 15, 1e-9, "BFS min");
+
+  assertEqual(dijRes.success, true, "Dijkstra success");
+  assertEqual(dijRes.path.join("-"), "A-C-B-D-F", "Dijkstra distance path");
+  assertAlmostEqual(dijRes.distanceKm, 10, 1e-9, "Dijkstra km");
+  assertAlmostEqual(dijRes.timeMin, 14, 1e-9, "Dijkstra min");
+
+  assertEqual(astarRes.success, true, "A* success");
+  assertEqual(astarRes.path.join("-"), "A-C-B-D-F", "A* distance path");
+  assertAlmostEqual(astarRes.distanceKm, 10, 1e-9, "A* km");
+  assertAlmostEqual(astarRes.timeMin, 14, 1e-9, "A* min");
+
+  const timeList = cmp.compare(null, "A", "F", { criterion: "time" });
+  const dijTime = timeList.find((r) => r.algorithm === "dijkstra");
+  const astarTime = timeList.find((r) => r.algorithm === "astar");
+  assertEqual(dijTime.path.join("-"), "A-C-E-F", "Dijkstra time path");
+  assertAlmostEqual(dijTime.distanceKm, 12, 1e-9, "Dijkstra time km");
+  assertAlmostEqual(dijTime.timeMin, 13, 1e-9, "Dijkstra time min");
+  assertEqual(astarTime.path.join("-"), "A-C-E-F", "A* time path");
+  assertAlmostEqual(astarTime.timeMin, 13, 1e-9, "A* time min");
 });
 
 test("Comparison: nhận Graph/adjacency adapter và không lỗi", () => {
@@ -321,11 +353,53 @@ test("app.js: buildGraphForCurrentState trả adapter có đủ nút/cạnh", ()
   assertEqual(g.getNeighbors("A").length, 2);
 });
 
-test("app.js: runRouting với stub không throw và trả success false", () => {
-  const r = runRouting({ start: "A", goal: "F", criterion: "distance", algorithm: "dijkstra" });
-  assertEqual(r.success, false);
-  assertEqual(r.isStub, true);
+test("app.js: runRouting với stub không throw (useFallback=false) và fallback chạy đúng", () => {
+  const rStub = runRouting({
+    start: "A",
+    goal: "F",
+    criterion: "distance",
+    algorithm: "dijkstra",
+    useFallback: false,
+  });
+  assertEqual(rStub.success, false, "stub success false");
+  assertEqual(rStub.isStub, true, "stub flag");
   assertEqual(state.lastResult.algorithm, "dijkstra");
+
+  const rBfs = runRouting({ start: "A", goal: "F", criterion: "distance", algorithm: "bfs" });
+  assertEqual(rBfs.success, true, "BFS success");
+  assertEqual(rBfs.path.join("-"), "A-B-D-F", "BFS path");
+  assert(rBfs.message.includes("số cạnh"), "BFS note");
+
+  const rDij = runRouting({ start: "A", goal: "F", criterion: "time", algorithm: "dijkstra" });
+  assertEqual(rDij.success, true, "Dijkstra time success");
+  assertEqual(rDij.path.join("-"), "A-C-E-F", "Dijkstra time path");
+  assertAlmostEqual(rDij.timeMin, 13, 1e-9);
+
+  const rAstar = runRouting({ start: "A", goal: "F", criterion: "distance", algorithm: "astar" });
+  assertEqual(rAstar.success, true, "A* success");
+  assertEqual(rAstar.path.join("-"), "A-C-B-D-F", "A* path");
+});
+
+test("app.js: cảnh báo khi thiếu điểm xuất phát/điểm đến", () => {
+  const res = runRouting({ start: "", goal: "F", algorithm: "bfs" });
+  assertEqual(res.success, false, "missing start success");
+  assertEqual(res.warning, true, "warning flag");
+  assert(res.message.includes("Thiếu điểm xuất phát"), "warning message");
+  state.startId = "A";
+  state.goalId = "F";
+});
+
+test("app.js: kịch bản giao thông khả dụng & áp dụng S1 đóng R04", () => {
+  const list = getAvailableScenarios();
+  assert(list.length >= 5, "có ít nhất 5 kịch bản S0–S4");
+  const applied = applyTrafficScenario("S1");
+  assertEqual(applied.success, true, "apply S1");
+  const r04 = state.edges.find((r) => r.id === "R04");
+  assertEqual(r04.closed, true, "R04 closed sau S1");
+  const res = runRouting({ start: "A", goal: "F", criterion: "distance", algorithm: "dijkstra" });
+  assertEqual(res.success, true, "S1 vẫn có đường A→F");
+  assert(!res.roads.includes("R04"), "không dùng R04 đã đóng");
+  resetTraffic();
 });
 
 test("app.js: compareAlgorithms với stub trả 3 kết quả", () => {

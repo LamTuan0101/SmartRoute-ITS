@@ -247,10 +247,12 @@ SmartRoute-ITS/
 |---|---|---|---|
 | P1 | Nguyễn Ngọc Lâm Tuấn | | Team Leader, ITS, System Integration |
 | P2 | Nguyễn Huy Tuấn | | Digital Map, GPS, GIS, UI |
-| P3 | Đang cập nhật | | Graph Theory, Data Modeling |
-| P4 | Đang cập nhật | | BFS, DFS, Dijkstra |
-| P5 | Đang cập nhật | | A*, Heuristic, Optimization |
-| P6 | Đang cập nhật | | Traffic Simulation, Testing |
+| P3 | Phạm Tuân | | Graph Theory, Data Modeling |
+| P4 | Nguyễn Hoàng Phúc | | BFS, DFS, Dijkstra |
+| P5 | Anh Nguyễn Hoài | | A*, Heuristic, Optimization |
+| P6 | Nguyên Trung | | Traffic Simulation, Testing |
+
+> Danh sách cập nhật theo Jira board 37 (`KSBDSVTTTD`) ngày 01/01/2027. MSSV sẽ cập nhật khi có thông tin chính thức.
 
 ---
 
@@ -258,9 +260,9 @@ SmartRoute-ITS/
 
 | Sprint | Nội dung | Phiên bản mục tiêu | Trạng thái |
 |---|---|---|---|
-| Sprint 1 | Nghiên cứu và thiết kế | v0.0.1 | Đang thực hiện |
-| Sprint 2 | Phát triển chức năng cốt lõi | v0.1 | To Do |
-| Sprint 3 | Tích hợp và mô phỏng | v0.5 | To Do |
+| Sprint 1 | Nghiên cứu và thiết kế | v0.0.1 | Đang bù (Sprint Tuần 1 & 2 Bù) |
+| Sprint 2 | Phát triển chức năng cốt lõi | v0.1 | Đang thực hiện (P1 hoàn thành phần điều khiển/UI) |
+| Sprint 3 | Tích hợp và mô phỏng | v0.5 | Đang thực hiện song song |
 | Sprint 4 | Kiểm thử và thực nghiệm | v0.9 | To Do |
 | Sprint 5 | Hoàn thiện và nghiệm thu | v1.0 | To Do |
 
@@ -303,50 +305,53 @@ SmartRoute-ITS/
 - [ ] Chuẩn bị demo.
 - [ ] Nghiệm thu và bảo vệ.
 
-### Tiến độ phần P1 – Team Leader / System Integration (cập nhật 30/12/2026)
+### Tiến độ phần P1 – Team Leader / System Integration (cập nhật 01/01/2027)
 
 - [x] Review & tích hợp PR #1 (`data/network.js`, task `KSBDSVTTTD-3`) vào `main`.
-- [x] Tài liệu nghiên cứu ITS & bản đồ số: `docs/requirements/its-research.md`.
+- [x] Tài liệu nghiên cứu ITS, ATIS/ATMS & bản đồ số: `docs/requirements/its-research.md`.
+- [x] Đề cương 7 chương, phân công & quy ước kho: `docs/requirements/project-outline.md`.
 - [x] Thiết kế kiến trúc & interface contract: `docs/diagrams/architecture.md`.
 - [x] Kế hoạch thực nghiệm & đánh giá hiệu năng: `docs/experiments/experiment-plan.md`.
-- [x] Application Controller: `js/app.js`.
+- [x] Application Controller: `js/app.js` (kết nối chọn điểm/thuật toán/mục tiêu, cảnh báo thiếu điểm, nêu rõ BFS chỉ tối ưu số cạnh).
+- [x] Adapter tích hợp dự phòng P1: `js/p1-fallback.js` (chạy BFS/Dijkstra/A*, kịch bản S0–S4, mô phỏng từng bước, bản đồ SVG & biểu đồ khi P2–P6 còn stub).
 - [x] Result Analysis & Comparison: `js/comparison.js`.
-- [x] Khung tích hợp tối thiểu `index.html` (ID/contract cho P2).
-- [x] Kiểm thử tích hợp: `tests/integration-tests.js`.
-- [ ] Chốt tọa độ `x, y` với P5 và cập nhật trạng thái Jira `KSBDSVTTTD-3` sang Done.
-- [ ] Hoàn thiện báo cáo cá nhân `.docx` phần P1.
+- [x] Giao diện điều khiển & bố cục: `index.html`, `css/style.css` (giữ đủ ID DOM cho P2).
+- [x] Kiểm thử tích hợp: `tests/integration-tests.js` (23+ test PASS).
+- [x] Báo cáo cá nhân `.docx` phần P1: `docs/report/KSBDSVTTTD-7_P1_Chuong1_BaoCaoCaNhan.docx`.
+- [ ] Chốt tọa độ `x, y` chính thức với P5 khi P5 hoàn thiện `heuristic.js`.
 
 ---
 
-## 11. Hướng dẫn chạy dự kiến
+## 11. Hướng dẫn chạy thử
 
-### Clone Repository
+### Cách 1 — Live Server trong VS Code (khuyến nghị)
+1. Mở thư mục dự án `SmartRoute-ITS` trong Visual Studio Code.
+2. Cài extension **Live Server** (nếu chưa có).
+3. Mở `index.html` → chọn **Open with Live Server**.
+4. Trình duyệt tự mở ứng dụng tại `http://127.0.0.1:5500/index.html`.
 
+### Cách 2 — Python HTTP Server
+Mở terminal tại thư mục gốc dự án:
 ```bash
-git clone https://github.com/LamTuan0101/SmartRoute-ITS.git
+python -m http.server 8000
 ```
+Sau đó mở trình duyệt tại: `http://localhost:8000/`
 
-### Di chuyển vào thư mục dự án
-
+### Chạy kiểm thử tự động bằng Node.js
 ```bash
-cd SmartRoute-ITS
+node tests/integration-tests.js
 ```
+Kết quả kỳ vọng: toàn bộ test PASS (dữ liệu mạng, heuristic admissible, Comparison, `app.js` và các thuật toán BFS/Dijkstra/A*).
 
-### Mở bằng Visual Studio Code
-
-```bash
-code .
-```
-
-### Chạy ứng dụng
-
-Sau khi chương trình được triển khai:
-
-1. Mở dự án bằng Visual Studio Code.
-2. Cài đặt extension Live Server.
-3. Mở file index.html.
-4. Chọn Open with Live Server.
-5. Sử dụng trình duyệt để chạy chương trình.
+### Hướng dẫn thao tác nhanh
+1. Chọn **Điểm xuất phát** (mặc định `A`), **Điểm đến** (mặc định `F`), **Tiêu chí tối ưu** (`Khoảng cách (km)` / `Thời gian (phút)`), **Thuật toán** (`BFS`, `Dijkstra`, `A*`) và **Kịch bản giao thông** (`S0–S4`).
+2. Bấm **Bắt đầu** để chạy thuật toán và phát từng bước trên bản đồ:
+   - Nút **Tạm dừng / Tiếp tục** giữ nguyên bước hiện tại;
+   - Thanh **Tốc độ mô phỏng (ms/bước)** đổi tốc độ phát mà không làm thay đổi tuyến đường/kết quả;
+   - Nút **Đặt lại** xóa toàn bộ dấu cũ trên bản đồ và bảng kết quả.
+3. Đổi kịch bản giao thông hoặc đóng/mở đường giữa lượt chạy: lượt mô phỏng cũ bị hủy và bản đồ/bảng kết quả tự cập nhật lại tuyến tối ưu mới.
+4. Bấm **So sánh BFS / Dijkstra / A\*** để chạy cả 3 thuật toán trên cùng tiêu chí, xem bảng so sánh và biểu đồ trên `#chart-canvas`.
+5. Lưu ý: **BFS chỉ tối ưu số cạnh** (không tối ưu khoảng cách/thời gian) — giao diện sẽ hiển thị cảnh báo và vẫn tính tổng km/phút thực tế của tuyến BFS tìm được.
 
 ---
 

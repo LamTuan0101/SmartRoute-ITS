@@ -18,6 +18,12 @@ import {
   normalizeRouteResult,
   normalizeCriterion,
 } from "./comparison.js";
+import {
+  FALLBACK_SCENARIOS,
+  fallbackBfs,
+  fallbackDijkstra,
+  fallbackAstar,
+} from "./p1-fallback.js";
 
 /**
  * Trả về bản sao dữ liệu đỉnh (không làm thay đổi dữ liệu gốc trong data/network.js).
@@ -65,14 +71,26 @@ function nowMs() {
 }
 
 /**
+ * Danh sách kịch bản giao thông khả dụng: ưu tiên data/scenarios.js (P3/P6),
+ * fallback về S0–S4 của P1 khi module P3/P6 chưa có dữ liệu.
+ */
+export function getAvailableScenarios() {
+  if (Array.isArray(defaultScenarios) && defaultScenarios.length > 0) {
+    return defaultScenarios;
+  }
+  return FALLBACK_SCENARIOS;
+}
+
+/**
  * Lấy hoặc khởi tạo TrafficSimulation (P6). An toàn khi module còn stub.
  */
 function ensureTrafficSimulation() {
   if (trafficSim) return trafficSim;
+  const scenarioList = getAvailableScenarios();
   try {
-    trafficSim = new TrafficSimulation(defaultScenarios);
+    trafficSim = new TrafficSimulation(scenarioList);
     if (trafficSim && Array.isArray(trafficSim.scenarios) && trafficSim.scenarios.length === 0) {
-      trafficSim.scenarios = defaultScenarios;
+      trafficSim.scenarios = scenarioList;
     }
   } catch (err) {
     console.warn("Không khởi tạo được TrafficSimulation:", err);
@@ -184,7 +202,7 @@ export function applyTrafficScenario(scenarioId = state.scenarioId) {
     return resetTraffic();
   }
 
-  const scenario = (defaultScenarios || []).find((s) => s && s.id === scenarioId);
+  const scenario = getAvailableScenarios().find((s) => s && s.id === scenarioId);
   if (!scenario) {
     return {
       success: false,
@@ -296,6 +314,38 @@ export function runRouting(options = {}) {
     applyTrafficScenario(options.scenarioId);
   }
 
+  const validIds = new Set(state.nodes.map((n) => n.id));
+  if (!start || !goal || !validIds.has(start) || !validIds.has(goal)) {
+    const missingMessage =
+      !start || !goal
+        ? "Thiếu điểm xuất phát hoặc điểm đến. Vui lòng chọn đủ cả hai điểm trước khi chạy."
+        : `Điểm không hợp lệ (${start || "?"} → ${goal || "?"}). Vui lòng chọn trong danh sách A–F.`;
+    const warnResult = {
+      algorithm,
+      path: [],
+      roads: [],
+      edgesCount: 0,
+      cost: Infinity,
+      distanceKm: Infinity,
+      timeMin: Infinity,
+      visitedOrder: [],
+      visitedCount: 0,
+      steps: [],
+      elapsedMs: 0,
+      success: false,
+      isStub: false,
+      warning: true,
+      message: missingMessage,
+      start,
+      goal,
+      criterion,
+    };
+    state.lastResult = warnResult;
+    updateResultUI(warnResult);
+    updateStatus(missingMessage, "warning");
+    return warnResult;
+  }
+
   const graphArg = options.graph || buildGraphForCurrentState(criterion);
   const heuristicFn = (node, target) => heuristic(node, target, criterion);
 
@@ -305,12 +355,20 @@ export function runRouting(options = {}) {
     astar: () => astar(graphArg, start, goal, heuristicFn, criterion),
   };
 
+  const fallbackRunners = {
+    bfs: () => fallbackBfs(graphArg, start, goal, { criterion, edges: state.edges }),
+    dijkstra: () => fallbackDijkstra(graphArg, start, goal, criterion, { edges: state.edges }),
+    astar: () =>
+      fallbackAstar(graphArg, start, goal, heuristicFn, criterion, { edges: state.edges }),
+  };
+
   const runner = runners[algorithm];
   if (!runner) {
     const errorResult = {
       algorithm,
       path: [],
       roads: [],
+      edgesCount: 0,
       cost: Infinity,
       distanceKm: Infinity,
       timeMin: Infinity,
@@ -333,10 +391,28 @@ export function runRouting(options = {}) {
   const t0 = nowMs();
   let raw = null;
   let error = null;
+  const useFallback = options.useFallback !== false;
   try {
     raw = runner();
+    // Nếu module thuật toán P4/P5 còn stub (trả [] hoặc null), dùng fallback tích hợp của P1.
+    if (
+      useFallback &&
+      typeof fallbackRunners[algorithm] === "function" &&
+      (raw == null || (Array.isArray(raw) && raw.length === 0))
+    ) {
+      raw = fallbackRunners[algorithm]();
+    }
   } catch (err) {
-    error = err;
+    if (useFallback && typeof fallbackRunners[algorithm] === "function") {
+      try {
+        raw = fallbackRunners[algorithm]();
+        error = null;
+      } catch {
+        error = err;
+      }
+    } else {
+      error = err;
+    }
   }
   const elapsedMs = Math.max(0, nowMs() - t0);
 
@@ -346,6 +422,16 @@ export function runRouting(options = {}) {
     start,
     goal,
   });
+
+  if (algorithm === "bfs" && normalized.success) {
+    normalized.message =
+      normalized.message && normalized.message.includes("BFS")
+        ? normalized.message
+        : "BFS chỉ tối ưu số cạnh (không tối ưu trọng số km/phút).";
+    if (!Number.isFinite(normalized.edgesCount)) {
+      normalized.edgesCount = Math.max(0, (normalized.path?.length || 1) - 1);
+    }
+  }
 
   const result = {
     algorithm,
@@ -481,12 +567,13 @@ export function setSimulationSpeed(speedMs) {
 /* UI & Map adapter (chỉ hoạt động khi có DOM — an toàn khi import bằng Node)  */
 /* -------------------------------------------------------------------------- */
 
-function updateStatus(message, isError = false) {
+function updateStatus(message, level = "ok") {
   if (typeof document === "undefined") return;
   const el = document.querySelector("#status-message");
   if (el) {
     el.textContent = message;
-    el.dataset.state = isError ? "error" : "ok";
+    const normalizedLevel = level === true ? "error" : level === false || !level ? "ok" : String(level);
+    el.dataset.state = normalizedLevel;
   }
 }
 
@@ -535,12 +622,15 @@ function updateResultUI(result) {
     } else {
       const tr = document.createElement("tr");
       const statusText = result.success
-        ? "Thành công"
+        ? result.message || "Thành công"
         : result.message || "Chưa có kết quả";
+      const edgesCount =
+        result.edgesCount ?? (result.path && result.path.length > 0 ? result.path.length - 1 : 0);
       const cells = [
         result.algorithm,
         result.path && result.path.length ? result.path.join(" → ") : "—",
         result.roads && result.roads.length ? result.roads.join(", ") : "—",
+        String(edgesCount),
         result.success && Number.isFinite(result.distanceKm)
           ? result.distanceKm.toFixed(2)
           : "—",
@@ -561,12 +651,19 @@ function updateResultUI(result) {
   }
 
   if (result) {
-    updateStatus(
-      result.success
-        ? `Thuật toán ${result.algorithm}: ${result.path.join(" → ")} (${result.distanceKm.toFixed(2)} km, ${result.timeMin.toFixed(2)} phút).`
-        : result.message || "Chưa có kết quả.",
-      !result.success,
-    );
+    if (result.success) {
+      const bfsSuffix =
+        result.algorithm === "bfs" ? " [BFS chỉ tối ưu số cạnh]" : "";
+      updateStatus(
+        `Thuật toán ${result.algorithm}${bfsSuffix}: ${result.path.join(" → ")} (${result.distanceKm.toFixed(2)} km, ${result.timeMin.toFixed(2)} phút, ${Math.max(0, result.path.length - 1)} cạnh).`,
+        "ok",
+      );
+    } else {
+      updateStatus(
+        result.message || "Chưa có kết quả.",
+        result.warning ? "warning" : "error",
+      );
+    }
     highlightOnMap(result);
   }
 
@@ -655,7 +752,7 @@ function populateSelects() {
     noneOpt.value = "none";
     noneOpt.textContent = "Bình thường";
     scenarioSelect.appendChild(noneOpt);
-    (defaultScenarios || []).forEach((s) => {
+    getAvailableScenarios().forEach((s) => {
       if (!s || !s.id) return;
       const opt = document.createElement("option");
       opt.value = s.id;
@@ -696,15 +793,49 @@ function wireControls() {
 
   startSelect?.addEventListener("change", (e) => {
     state.startId = e.target.value;
+    if (!state.startId || !state.goalId) {
+      updateStatus("Thiếu điểm xuất phát hoặc điểm đến. Vui lòng chọn đủ cả hai điểm.", "warning");
+    } else if (state.startId === state.goalId) {
+      updateStatus("Điểm xuất phát đang trùng với điểm đến.", "warning");
+    } else {
+      updateStatus(`Điểm xuất phát: ${state.startId}, điểm đến: ${state.goalId}.`);
+    }
+    updateMapNetwork();
   });
   goalSelect?.addEventListener("change", (e) => {
     state.goalId = e.target.value;
+    if (!state.startId || !state.goalId) {
+      updateStatus("Thiếu điểm xuất phát hoặc điểm đến. Vui lòng chọn đủ cả hai điểm.", "warning");
+    } else if (state.startId === state.goalId) {
+      updateStatus("Điểm xuất phát đang trùng với điểm đến.", "warning");
+    } else {
+      updateStatus(`Điểm xuất phát: ${state.startId}, điểm đến: ${state.goalId}.`);
+    }
+    updateMapNetwork();
   });
   criterionSelect?.addEventListener("change", (e) => {
     state.criterion = normalizeCriterion(e.target.value);
+    if (state.algorithm === "bfs") {
+      updateStatus(
+        "BFS chỉ tối ưu số cạnh (không tối ưu trọng số khoảng cách/thời gian). Đổi tiêu chí không làm thay đổi đường đi BFS.",
+        "warning",
+      );
+    } else {
+      updateStatus(
+        `Tiêu chí tối ưu: ${state.criterion === "time" ? "thời gian (phút)" : "khoảng cách (km)"}.`,
+      );
+    }
   });
   algorithmSelect?.addEventListener("change", (e) => {
     state.algorithm = e.target.value;
+    if (state.algorithm === "bfs") {
+      updateStatus(
+        "BFS chỉ tối ưu số cạnh (không tối ưu trọng số). Kết quả vẫn hiển thị tổng km và phút thực tế.",
+        "warning",
+      );
+    } else {
+      updateStatus(`Đã chọn thuật toán: ${state.algorithm}.`);
+    }
   });
   scenarioSelect?.addEventListener("change", (e) => {
     applyTrafficScenario(e.target.value);
