@@ -34,6 +34,13 @@ import {
   applyTrafficScenario,
   updateRoadState,
   initApp,
+  handleRun,
+  startSimulation,
+  togglePauseSimulation,
+  setSimulationSpeed,
+  getSimulationState,
+  cancelActiveSimulation,
+  stepForwardSimulation,
 } from "../js/app.js";
 
 const results = [];
@@ -440,14 +447,172 @@ test("app.js: resetRouting xóa kết quả và trạng thái", () => {
   assertEqual(state.comparisonResults.length, 0);
 });
 
-/* ---------------------- Tổng kết ---------------------- */
+/* ---------------------- 4. Tích hợp Week 3 & mô phỏng từng bước ---------------------- */
 
-const passed = results.filter((r) => r.ok).length;
-const failed = results.length - passed;
-console.log(`\nTổng kết: ${passed}/${results.length} test PASS, ${failed} FAIL.`);
-
-if (typeof process !== "undefined" && process.exitCode !== undefined) {
-  process.exitCode = failed > 0 ? 1 : 0;
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+async function runAsyncTests() {
+  const asyncCases = [
+    [
+      "Week 3: cả 3 thuật toán chạy từ app.js cho A→F đúng README",
+      async () => {
+        resetTraffic();
+        resetRouting();
+        const cases = [
+          { algorithm: "bfs", criterion: "distance", path: "A-B-D-F", km: 11, min: 15 },
+          { algorithm: "dijkstra", criterion: "distance", path: "A-C-B-D-F", km: 10, min: 14 },
+          { algorithm: "astar", criterion: "distance", path: "A-C-B-D-F", km: 10, min: 14 },
+          { algorithm: "dijkstra", criterion: "time", path: "A-C-E-F", km: 12, min: 13 },
+          { algorithm: "astar", criterion: "time", path: "A-C-E-F", km: 12, min: 13 },
+        ];
+        for (const c of cases) {
+          const r = runRouting({
+            start: "A",
+            goal: "F",
+            criterion: c.criterion,
+            algorithm: c.algorithm,
+          });
+          assertEqual(r.success, true, `${c.algorithm}/${c.criterion} success`);
+          assertEqual(r.path.join("-"), c.path, `${c.algorithm}/${c.criterion} path`);
+          assertAlmostEqual(r.distanceKm, c.km, 1e-9, `${c.algorithm}/${c.criterion} km`);
+          assertAlmostEqual(r.timeMin, c.min, 1e-9, `${c.algorithm}/${c.criterion} min`);
+          assert(Array.isArray(r.steps) && r.steps.length > 0, `${c.algorithm}/${c.criterion} steps`);
+        }
+      },
+    ],
+    [
+      "Week 3: mô phỏng Start → Pause giữ đúng bước → Resume → Complete",
+      async () => {
+        resetTraffic();
+        resetRouting();
+        setSimulationSpeed(100);
+        const res = runRouting({
+          start: "A",
+          goal: "F",
+          criterion: "distance",
+          algorithm: "dijkstra",
+        });
+        assertEqual(res.success, true, "routing success");
+        const total = res.steps.length;
+        assert(total >= 5, "steps >= 5");
+
+        const started = startSimulation(res.steps);
+        assertEqual(started, true, "startSimulation returns true");
+        const st1 = getSimulationState();
+        assertEqual(st1.running, true, "running after start");
+        assert(st1.currentStep >= 1, "step advanced");
+
+        togglePauseSimulation();
+        const pausedStep = getSimulationState().currentStep;
+        assertEqual(getSimulationState().paused, true, "paused flag");
+        assertEqual(getSimulationState().running, false, "not running when paused");
+
+        await sleep(260);
+        assertEqual(getSimulationState().currentStep, pausedStep, "tạm dừng giữ đúng bước");
+
+        togglePauseSimulation();
+        assertEqual(getSimulationState().running, true, "resumed running");
+        await sleep(120 * total + 200);
+        const finalSt = getSimulationState();
+        assertEqual(finalSt.running, false, "finished running");
+        assertEqual(finalSt.paused, false, "not paused after complete");
+        assertEqual(finalSt.currentStep, total, "hoàn tất đủ bước");
+      },
+    ],
+    [
+      "Week 3: đổi tốc độ phát không đổi kết quả",
+      async () => {
+        resetTraffic();
+        resetRouting();
+        setSimulationSpeed(150);
+        const r1 = runRouting({
+          start: "A",
+          goal: "F",
+          criterion: "distance",
+          algorithm: "astar",
+        });
+        setSimulationSpeed(450);
+        const r2 = runRouting({
+          start: "A",
+          goal: "F",
+          criterion: "distance",
+          algorithm: "astar",
+        });
+        assertEqual(r1.path.join("-"), r2.path.join("-"), "path không đổi");
+        assertEqual(r1.distanceKm, r2.distanceKm, "km không đổi");
+        assertEqual(r1.timeMin, r2.timeMin, "phút không đổi");
+        assertEqual(r1.steps.length, r2.steps.length, "số bước không đổi");
+        assertEqual(getState().simulationSpeedMs, 450, "speed cập nhật");
+      },
+    ],
+    [
+      "Week 3: đặt lại xóa dấu cũ và trạng thái mô phỏng",
+      async () => {
+        resetTraffic();
+        setSimulationSpeed(100);
+        handleRun();
+        assertEqual(getSimulationState().currentStep >= 1, true, "đã chạy bước 1");
+        resetRouting();
+        const st = getSimulationState();
+        assertEqual(st.running, false, "running false sau reset");
+        assertEqual(st.currentStep, 0, "currentStep 0 sau reset");
+        assertEqual(state.lastResult, null, "lastResult null sau reset");
+        assertEqual(state.comparisonResults.length, 0, "comparisonResults rỗng");
+      },
+    ],
+    [
+      "Week 3: thay đổi dữ liệu giữa lượt chạy → hủy lượt cũ & cập nhật kết quả",
+      async () => {
+        resetTraffic();
+        resetRouting();
+        setSimulationSpeed(100);
+        const before = runRouting({
+          start: "A",
+          goal: "F",
+          criterion: "distance",
+          algorithm: "dijkstra",
+        });
+        assertEqual(before.path.join("-"), "A-C-B-D-F", "ban đầu A-C-B-D-F");
+        startSimulation(before.steps);
+        await sleep(160);
+        assertEqual(getSimulationState().running, true, "đang chạy khi đổi dữ liệu");
+
+        const applied = applyTrafficScenario("S1"); // đóng R04
+        assertEqual(applied.success, true, "apply S1");
+        const stAfter = getSimulationState();
+        assertEqual(stAfter.running, false, "lượt mô phỏng cũ bị hủy");
+        assertEqual(stAfter.currentStep, 0, "bước đặt về 0");
+        assertEqual(state.lastResult.success, true, "có tuyến mới");
+        assert(!state.lastResult.roads.includes("R04"), "tuyến mới không dùng R04 đã đóng");
+        assertEqual(state.lastResult.path.join("-"), "A-C-E-F", "tuyến mới A-C-E-F");
+
+        resetTraffic();
+      },
+    ],
+  ];
+
+  for (const [name, fn] of asyncCases) {
+    try {
+      await fn();
+      results.push({ name, ok: true });
+      console.log(`PASS: ${name}`);
+    } catch (err) {
+      results.push({ name, ok: false, error: err.message });
+      console.error(`FAIL: ${name} — ${err.message}`);
+    }
+  }
+
+  const passed = results.filter((r) => r.ok).length;
+  const failed = results.length - passed;
+  console.log(`\nTổng kết: ${passed}/${results.length} test PASS, ${failed} FAIL.`);
+
+  if (typeof process !== "undefined" && process.exitCode !== undefined) {
+    process.exitCode = failed > 0 ? 1 : 0;
+  }
+}
+
+runAsyncTests();
 
 export { results };

@@ -119,48 +119,50 @@ các thuật toán BFS, Dijkstra và A*.
 
 ---
 
-## 6. Chức năng dự kiến
+## 6. Chức năng hiện có (bản demo v0.5 — cập nhật 01/01/2027)
+
+> Đánh dấu `[x]`: đã hoạt động trong bản demo v0.5 (P1 hoàn thiện phần điều khiển, tích hợp và adapter `js/p1-fallback.js`; tự động ưu tiên module thật khi P2–P6 hoàn thiện).
 
 ### Bản đồ
 
-- [ ] Hiển thị mạng lưới giao thông.
-- [ ] Hiển thị giao lộ và đoạn đường.
-- [ ] Hiển thị trọng số.
-- [ ] Hỗ trợ đường một chiều và hai chiều.
-- [ ] Chọn điểm xuất phát và điểm đến.
+- [x] Hiển thị mạng lưới giao thông.
+- [x] Hiển thị giao lộ và đoạn đường.
+- [x] Hiển thị trọng số (`Mã đường · km · phút`).
+- [ ] Hỗ trợ đường một chiều và hai chiều (hiện có đường một chiều có hướng; hai chiều bổ sung khi mở rộng `data/network.js`).
+- [x] Chọn điểm xuất phát và điểm đến (ô chọn + click trực tiếp trên bản đồ).
 
 ### Thuật toán
 
-- [ ] Breadth-First Search (BFS).
-- [ ] Dijkstra's Algorithm.
-- [ ] A-Star Algorithm.
-- [ ] Truy vết đường đi.
-- [ ] Tìm đường ngắn nhất.
-- [ ] Tìm đường nhanh nhất.
+- [x] Breadth-First Search (BFS).
+- [x] Dijkstra's Algorithm.
+- [x] A-Star Algorithm.
+- [x] Truy vết đường đi.
+- [x] Tìm đường ngắn nhất.
+- [x] Tìm đường nhanh nhất.
 
 ### Mô phỏng
 
-- [ ] Trực quan hóa từng bước thuật toán.
-- [ ] Start, Pause và Reset.
-- [ ] Điều chỉnh tốc độ mô phỏng.
-- [ ] Đánh dấu các đỉnh đã duyệt.
-- [ ] Hiển thị tuyến đường tối ưu.
+- [x] Trực quan hóa từng bước thuật toán.
+- [x] Start, Pause và Reset.
+- [x] Điều chỉnh tốc độ mô phỏng.
+- [x] Đánh dấu các đỉnh đã duyệt.
+- [x] Hiển thị tuyến đường tối ưu.
 
 ### Giao thông thông minh
 
-- [ ] Mô phỏng ùn tắc giao thông.
-- [ ] Đóng và mở đoạn đường.
-- [ ] Thay đổi tốc độ di chuyển.
-- [ ] Cập nhật trọng số động.
-- [ ] Tự động tìm lại tuyến đường.
+- [x] Mô phỏng ùn tắc giao thông.
+- [x] Đóng và mở đoạn đường (kịch bản S0–S4 và API `updateRoadState`).
+- [x] Thay đổi tốc độ di chuyển.
+- [x] Cập nhật trọng số động.
+- [x] Tự động tìm lại tuyến đường (dynamic routing khi dữ liệu đổi giữa lượt chạy).
 
 ### Thực nghiệm
 
-- [ ] So sánh thời gian thực thi.
-- [ ] So sánh số đỉnh đã xử lý.
-- [ ] So sánh tổng khoảng cách.
-- [ ] So sánh thời gian di chuyển.
-- [ ] Hiển thị biểu đồ kết quả.
+- [x] So sánh thời gian thực thi.
+- [x] So sánh số đỉnh đã xử lý.
+- [x] So sánh tổng khoảng cách.
+- [x] So sánh thời gian di chuyển.
+- [x] Hiển thị biểu đồ kết quả (Canvas 2D trên `#chart-canvas`).
 
 ---
 
@@ -316,9 +318,12 @@ SmartRoute-ITS/
 - [x] Adapter tích hợp dự phòng P1: `js/p1-fallback.js` (chạy BFS/Dijkstra/A*, kịch bản S0–S4, mô phỏng từng bước, bản đồ SVG & biểu đồ khi P2–P6 còn stub).
 - [x] Result Analysis & Comparison: `js/comparison.js`.
 - [x] Giao diện điều khiển & bố cục: `index.html`, `css/style.css` (giữ đủ ID DOM cho P2).
-- [x] Kiểm thử tích hợp: `tests/integration-tests.js` (23+ test PASS).
-- [x] Báo cáo cá nhân `.docx` phần P1: `docs/report/KSBDSVTTTD-7_P1_Chuong1_BaoCaoCaNhan.docx`.
+- [x] Kiểm thử tích hợp: `tests/integration-tests.js` (28/28 test PASS — bao gồm 3 thuật toán, mô phỏng Start/Pause/Resume/Reset/Speed, dynamic routing giữa lượt chạy).
+- [x] Tích hợp Week 3 (`KSBDSVTTTD-13`): nối các module P2–P6 vào `app.js`, điều khiển mô phỏng từng bước, hủy lượt cũ & đồng bộ bản đồ/bảng kết quả khi dữ liệu đổi giữa chừng.
+- [x] Báo cáo cá nhân `.docx` Chương 1: `docs/report/KSBDSVTTTD-7_P1_Chuong1_BaoCaoCaNhan.docx`.
+- [x] Bản nháp báo cáo tổng hợp chương 1–5 & hướng dẫn thao tác demo v0.5: `docs/report/KSBDSVTTTD-13_P1_BaoCaoTongHop_Tuan1-3.docx`, `docs/report/demo-v0.5-huong-dan.md`.
 - [ ] Chốt tọa độ `x, y` chính thức với P5 khi P5 hoàn thiện `heuristic.js`.
+- [ ] P2–P6 thay thế dần các module stub bằng cài đặt thật (P1 fallback tự động nhường chỗ khi module thật sẵn sàng).
 
 ---
 
